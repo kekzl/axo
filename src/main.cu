@@ -615,8 +615,10 @@ static int run_phaseE() {
         // wie Kleinhirn/Mushroom-Body: viele Neuronen, hohe Schwelle, starkes WTA ->
         // jede Kombination aktiviert ein eigenes spärliches Muster. (Gelerntes STDP-
         // Hidden bildet nur Einzelmerkmal-Detektoren -> XOR bliebe linear unlösbar.)
-        NetParams nh; nh.n_pre = N; nh.n_post = H; nh.w_inh = 0.15f; nh.w_norm = 0.2f * N;
-        nh.lif.v_thresh = 0.5f; nh.lif.theta_plus = 0.0f;
+        // Random rectified features: KEINE laterale Hemmung, moderate Schwelle als
+        // Rektifizierung (Nichtlinearität). Viele Neuronen feuern graduiert & zuverlässig.
+        NetParams nh; nh.n_pre = N; nh.n_post = H; nh.w_inh = 0.0f; nh.w_norm = 0.2f * N;
+        nh.lif.v_thresh = 0.85f; nh.lif.theta_plus = 0.0f;
         Network hidden(nh);
         std::vector<float> Wh((size_t)H * N);
         for (size_t k = 0; k < Wh.size(); ++k)
