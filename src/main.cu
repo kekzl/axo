@@ -541,9 +541,32 @@ static int xor_eval_two(Network& hidden, Network& motor, int present_steps, floa
     return correct;
 }
 
+// Diagnose: Hidden-Spike-Antwort je Neuron x Kombination (00,01,10,11).
+static void xor_hidden_report(Network& hidden, int present_steps, float on_hz, int H) {
+    std::vector<float> z(64, 0.0f);
+    std::vector<std::vector<long>> mat(H, std::vector<long>(4, 0));
+    int col = 0;
+    for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) {
+        auto rates = xor_obs(a, b, on_hz, 0.0f);
+        for (int t = 0; t < present_steps; ++t) {
+            hidden.step_with_rates(rates, false);
+            auto sp = hidden.post_spikes();
+            for (int j = 0; j < H; ++j) mat[j][col] += sp[j];
+        }
+        for (int t = 0; t < 10; ++t) hidden.step_with_rates(z, false);
+        ++col;
+    }
+    std::printf("  Hidden-Antwort (Neuron x Kombi 00,01,10,11):\n");
+    for (int j = 0; j < H; ++j) {
+        std::printf("    H%2d:", j);
+        for (int c = 0; c < 4; ++c) std::printf(" %4ld", mat[j][c]);
+        std::printf("\n");
+    }
+}
+
 static int run_phaseE() {
-    const int N = 64, A = 2, H = 16;
-    const int present_steps = 25, n_trials = 4000, warmup = 1000, window = 200;
+    const int N = 64, A = 2, H = 256;
+    const int present_steps = 60, n_trials = 4000, window = 200;
     const float on_hz = 150.0f, off_hz = 0.0f;
     const float lr0 = 0.03f, lr_halflife = 1500.0f;
 
@@ -588,17 +611,20 @@ static int run_phaseE() {
 
     // ---------- 2) Zweischichtiges Hirn (N -> H STDP -> A R-STDP) ----------
     {
-        NetParams nh; nh.n_pre = N; nh.n_post = H; nh.w_inh = 1.0f; nh.w_norm = 0.2f * N;
-        nh.lif.v_thresh = 0.3f; nh.lif.theta_plus = 0.0f;
-        nh.stdp.a_plus = 0.01f; nh.stdp.a_minus = 0.008f; nh.stdp.w_max = 1.0f;
+        // Verstecktes Areal als FESTE expansive Zufalls-Projektion (kein Lernen) —
+        // wie Kleinhirn/Mushroom-Body: viele Neuronen, hohe Schwelle, starkes WTA ->
+        // jede Kombination aktiviert ein eigenes spärliches Muster. (Gelerntes STDP-
+        // Hidden bildet nur Einzelmerkmal-Detektoren -> XOR bliebe linear unlösbar.)
+        NetParams nh; nh.n_pre = N; nh.n_post = H; nh.w_inh = 0.15f; nh.w_norm = 0.2f * N;
+        nh.lif.v_thresh = 0.5f; nh.lif.theta_plus = 0.0f;
         Network hidden(nh);
         std::vector<float> Wh((size_t)H * N);
         for (size_t k = 0; k < Wh.size(); ++k)
-            Wh[k] = 0.1f + 0.2f * float((k * 2654435761u + 12345u) & 0xFFFF) / 65535.0f;
+            Wh[k] = 0.05f + 0.3f * float((k * 2654435761u + 12345u) & 0xFFFF) / 65535.0f;
         hidden.set_weights(Wh); hidden.normalize();
 
         NetParams nm; nm.n_pre = H; nm.n_post = A; nm.w_inh = 0.6f; nm.w_norm = 0.2f * H;
-        nm.lif.v_thresh = 0.15f; nm.lif.theta_plus = 0.0f;
+        nm.lif.v_thresh = 0.1f; nm.lif.theta_plus = 0.0f;
         nm.stdp.a_plus = 0.02f; nm.stdp.a_minus = 0.015f; nm.stdp.w_max = 1.0f;
         Network motor(nm);
         std::vector<float> Wm((size_t)A * H);
@@ -612,28 +638,26 @@ static int run_phaseE() {
             order = order * 6364136223846793005ull + 1442695040888963407ull; int a = (int)((order >> 33) & 1u);
             order = order * 6364136223846793005ull + 1442695040888963407ull; int b = (int)((order >> 33) & 1u);
             int label = a ^ b;
-            bool act = tr >= warmup;                       // erst Hidden-Warm-up
-            int et = tr - warmup; if (et < 0) et = 0;
-            motor.set_rstdp_mode(true, 0.95f, lr0 / (1.0f + et / lr_halflife));
-            if (act) motor.clear_eligibility();
+            motor.set_rstdp_mode(true, 0.95f, lr0 / (1.0f + tr / lr_halflife));
+            motor.clear_eligibility();
             auto rates = xor_obs(a, b, on_hz, off_hz);
             long c0 = 0, c1 = 0;
             for (int t = 0; t < present_steps; ++t) {
-                hidden.step_with_rates(rates, true);                       // Hidden: STDP immer
-                motor.step_with_pre_spikes(hidden.post_spikes(), act);     // Motor: R-STDP nach Warm-up
+                hidden.step_with_rates(rates, false);                  // festes Hidden, kein Lernen
+                motor.step_with_pre_spikes(hidden.post_spikes(), true); // nur der Readout lernt
                 auto sp = motor.post_spikes(); c0 += sp[0]; c1 += sp[1];
             }
-            hidden.normalize();
             int action = (c1 > c0) ? 1 : 0;
-            if (act) { motor.apply_reward(action == label ? 1.0f : -1.0f); motor.normalize(); }
+            motor.apply_reward(action == label ? 1.0f : -1.0f); motor.normalize();
             recent.push_back(action == label ? 1 : 0);
             if ((int)recent.size() > window) recent.erase(recent.begin());
             if ((tr + 1) % 500 == 0) {
                 int s = 0; for (int v : recent) s += v;
-                std::printf("  [2-Schicht] trial %d: hit-rate = %.1f%%%s\n",
-                            tr + 1, 100.0 * s / recent.size(), act ? "" : " (warm-up)");
+                std::printf("  [2-Schicht] trial %d: hit-rate = %.1f%%\n",
+                            tr + 1, 100.0 * s / recent.size());
             }
         }
+        xor_hidden_report(hidden, present_steps, on_hz, H);
         std::printf("Tiefes Hirn (2 Schichten): greedy-eval = %d/4 korrekt\n",
                     xor_eval_two(hidden, motor, present_steps, on_hz));
     }
