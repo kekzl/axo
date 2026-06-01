@@ -494,7 +494,158 @@ static int run_phaseD() {
     return 0;
 }
 
+// XOR-Encoder: 4 Subpopulationen [A0|A1|B0|B1] je 16 Neuronen (N=64).
+static std::vector<float> xor_obs(int a, int b, float on_hz, float off_hz) {
+    std::vector<float> rates(64, off_hz);
+    int a_base = a ? 16 : 0;     // A1 : A0
+    int b_base = b ? 48 : 32;    // B1 : B0
+    for (int i = 0; i < 16; ++i) { rates[a_base + i] = on_hz; rates[b_base + i] = on_hz; }
+    return rates;
+}
+
+// Greedy-Eval (kein Lernen) über alle 4 Kombinationen, einschichtig. Liefert #korrekt (0..4).
+static int xor_eval_single(Network& net, int present_steps, float on_hz) {
+    std::vector<float> z(64, 0.0f);
+    int correct = 0;
+    for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) {
+        auto rates = xor_obs(a, b, on_hz, 0.0f);
+        long c0 = 0, c1 = 0;
+        for (int t = 0; t < present_steps; ++t) {
+            net.step_with_rates(rates, false);
+            auto sp = net.post_spikes(); c0 += sp[0]; c1 += sp[1];
+        }
+        for (int t = 0; t < 10; ++t) net.step_with_rates(z, false);   // Ruhe zwischen Kombis
+        if (((c1 > c0) ? 1 : 0) == (a ^ b)) ++correct;
+    }
+    return correct;
+}
+
+// Greedy-Eval, zweischichtig.
+static int xor_eval_two(Network& hidden, Network& motor, int present_steps, float on_hz) {
+    std::vector<float> z(64, 0.0f);
+    int correct = 0;
+    for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) {
+        auto rates = xor_obs(a, b, on_hz, 0.0f);
+        long c0 = 0, c1 = 0;
+        for (int t = 0; t < present_steps; ++t) {
+            hidden.step_with_rates(rates, false);
+            motor.step_with_pre_spikes(hidden.post_spikes(), false);
+            auto sp = motor.post_spikes(); c0 += sp[0]; c1 += sp[1];
+        }
+        for (int t = 0; t < 10; ++t) {
+            hidden.step_with_rates(z, false);
+            motor.step_with_pre_spikes(hidden.post_spikes(), false);
+        }
+        if (((c1 > c0) ? 1 : 0) == (a ^ b)) ++correct;
+    }
+    return correct;
+}
+
+static int run_phaseE() {
+    const int N = 64, A = 2, H = 16;
+    const int present_steps = 25, n_trials = 4000, warmup = 1000, window = 200;
+    const float on_hz = 150.0f, off_hz = 0.0f;
+    const float lr0 = 0.03f, lr_halflife = 1500.0f;
+
+    // ---------- 1) Einschichtige Kontrolle (N -> A, R-STDP) ----------
+    {
+        NetParams np; np.n_pre = N; np.n_post = A; np.w_inh = 0.6f; np.w_norm = 0.2f * N;
+        np.lif.v_thresh = 0.15f; np.lif.theta_plus = 0.0f;
+        np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.015f; np.stdp.w_max = 1.0f;
+        Network net(np);
+        std::vector<float> W((size_t)A * N);
+        for (size_t k = 0; k < W.size(); ++k)
+            W[k] = 0.15f + 0.1f * float((k * 1103515245u + 12345u) & 0xFFFF) / 65535.0f;
+        net.set_weights(W); net.normalize();
+
+        unsigned long long order = 88172645463325252ull;
+        std::vector<int> recent;
+        for (int tr = 0; tr < n_trials; ++tr) {
+            order = order * 6364136223846793005ull + 1442695040888963407ull; int a = (int)((order >> 33) & 1u);
+            order = order * 6364136223846793005ull + 1442695040888963407ull; int b = (int)((order >> 33) & 1u);
+            int label = a ^ b;
+            net.set_rstdp_mode(true, 0.95f, lr0 / (1.0f + tr / lr_halflife));
+            net.clear_eligibility();
+            auto rates = xor_obs(a, b, on_hz, off_hz);
+            long c0 = 0, c1 = 0;
+            for (int t = 0; t < present_steps; ++t) {
+                net.step_with_rates(rates, true);
+                auto sp = net.post_spikes(); c0 += sp[0]; c1 += sp[1];
+            }
+            int action = (c1 > c0) ? 1 : 0;
+            net.apply_reward(action == label ? 1.0f : -1.0f); net.normalize();
+            recent.push_back(action == label ? 1 : 0);
+            if ((int)recent.size() > window) recent.erase(recent.begin());
+            if ((tr + 1) % 500 == 0) {
+                int s = 0; for (int v : recent) s += v;
+                std::printf("  [1-Schicht] trial %d: hit-rate = %.1f%%\n",
+                            tr + 1, 100.0 * s / recent.size());
+            }
+        }
+        std::printf("Kontrolle (1 Schicht): greedy-eval = %d/4 korrekt\n",
+                    xor_eval_single(net, present_steps, on_hz));
+    }
+
+    // ---------- 2) Zweischichtiges Hirn (N -> H STDP -> A R-STDP) ----------
+    {
+        NetParams nh; nh.n_pre = N; nh.n_post = H; nh.w_inh = 1.0f; nh.w_norm = 0.2f * N;
+        nh.lif.v_thresh = 0.3f; nh.lif.theta_plus = 0.0f;
+        nh.stdp.a_plus = 0.01f; nh.stdp.a_minus = 0.008f; nh.stdp.w_max = 1.0f;
+        Network hidden(nh);
+        std::vector<float> Wh((size_t)H * N);
+        for (size_t k = 0; k < Wh.size(); ++k)
+            Wh[k] = 0.1f + 0.2f * float((k * 2654435761u + 12345u) & 0xFFFF) / 65535.0f;
+        hidden.set_weights(Wh); hidden.normalize();
+
+        NetParams nm; nm.n_pre = H; nm.n_post = A; nm.w_inh = 0.6f; nm.w_norm = 0.2f * H;
+        nm.lif.v_thresh = 0.15f; nm.lif.theta_plus = 0.0f;
+        nm.stdp.a_plus = 0.02f; nm.stdp.a_minus = 0.015f; nm.stdp.w_max = 1.0f;
+        Network motor(nm);
+        std::vector<float> Wm((size_t)A * H);
+        for (size_t k = 0; k < Wm.size(); ++k)
+            Wm[k] = 0.15f + 0.1f * float((k * 40503u + 7u) & 0xFFFF) / 65535.0f;
+        motor.set_weights(Wm); motor.normalize();
+
+        unsigned long long order = 88172645463325252ull;
+        std::vector<int> recent;
+        for (int tr = 0; tr < n_trials; ++tr) {
+            order = order * 6364136223846793005ull + 1442695040888963407ull; int a = (int)((order >> 33) & 1u);
+            order = order * 6364136223846793005ull + 1442695040888963407ull; int b = (int)((order >> 33) & 1u);
+            int label = a ^ b;
+            bool act = tr >= warmup;                       // erst Hidden-Warm-up
+            int et = tr - warmup; if (et < 0) et = 0;
+            motor.set_rstdp_mode(true, 0.95f, lr0 / (1.0f + et / lr_halflife));
+            if (act) motor.clear_eligibility();
+            auto rates = xor_obs(a, b, on_hz, off_hz);
+            long c0 = 0, c1 = 0;
+            for (int t = 0; t < present_steps; ++t) {
+                hidden.step_with_rates(rates, true);                       // Hidden: STDP immer
+                motor.step_with_pre_spikes(hidden.post_spikes(), act);     // Motor: R-STDP nach Warm-up
+                auto sp = motor.post_spikes(); c0 += sp[0]; c1 += sp[1];
+            }
+            hidden.normalize();
+            int action = (c1 > c0) ? 1 : 0;
+            if (act) { motor.apply_reward(action == label ? 1.0f : -1.0f); motor.normalize(); }
+            recent.push_back(action == label ? 1 : 0);
+            if ((int)recent.size() > window) recent.erase(recent.begin());
+            if ((tr + 1) % 500 == 0) {
+                int s = 0; for (int v : recent) s += v;
+                std::printf("  [2-Schicht] trial %d: hit-rate = %.1f%%%s\n",
+                            tr + 1, 100.0 * s / recent.size(), act ? "" : " (warm-up)");
+            }
+        }
+        std::printf("Tiefes Hirn (2 Schichten): greedy-eval = %d/4 korrekt\n",
+                    xor_eval_two(hidden, motor, present_steps, on_hz));
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    // Sonderbehandlung für --phase E
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "E") == 0) return run_phaseE();
+
     // Sonderbehandlung für --phase D
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
