@@ -30,6 +30,19 @@ R-STDP die verzögerte Belohnung zurück auf die Schritte, die hinführten. Mit 
 Annealing stabil ~99% Erfolg, mittlere Schritte ~2.3 (Optimum ~2.0). Erster Schritt mit
 temporalem Credit-Assignment; nächste Stufe: variable Futterposition / 2D.
 
+## Phase D: variable Futterposition — Generalisierung (R-STDP) — validiert
+    docker compose run --rm build ./build/cllm --phase D
+
+Das Futter wechselt jede Episode. Der Agent nimmt Position UND Futter über zwei
+place-cell-Populationen wahr und lernt die relationale Regel „bewege dich zum Futter".
+Greedy-Eval über ALLE (Position×Futter)-Paare: **42/42 gelöst (100% Generalisierung)** —
+das Hirn lernt eine Regel, nicht nur eine Abbildung.
+
+Befund: Episodenweite Sparse-Belohnung scheitert hier (eine Zufallspolitik erreicht das
+Futter ohnehin ~50% → kein Lerngradient). Erst **Reward-Shaping** (Sofort-Belohnung pro
+Schritt: näher zum Futter = +1) gibt ein sauberes Signal. Klassisches RL-Prinzip,
+sichtbar gemacht.
+
 ## Phase C: Selbstorganisation (synthetische Muster) — validiert
 Kein externer Datensatz nötig, Lauf in Sekunden.
 1. Lauf:     docker compose run --rm build ./build/cllm --phase C
