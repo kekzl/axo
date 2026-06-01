@@ -11,6 +11,16 @@ SNN in C++23/CUDA, lernt unüberwacht via STDP. Läuft auf RTX 5090 (sm_120, CUD
 ## Visualisieren
     docker compose run --rm viz bash -c "pip install -q -r viz/requirements.txt && python viz/plot_raster.py"
 
+## Phase A: Agent lernt aus Belohnung (R-STDP) — validiert
+Assoziative Wahl: 4 Reize, 4 Aktionen, sofortige Belohnung. Lauf in Sekunden.
+    docker compose run --rm build ./build/cllm --phase A
+
+Ergebnis: gleitende Trefferquote steigt von ~25% (Zufall) auf ~99% — der Agent lernt
+per reward-modulierter Plastizität (Eligibility-Traces + globales Dopamin-Signal d(t)),
+die richtige Aktion je Reiz zu wählen. Zwei-Areal-Mini-Gehirn: sensorische Eingabe →
+motorisches Areal (Winner-take-all), Lernen über das Belohnungssignal. Nächste Stufe:
+verzögerte Belohnung (1D-Futtersuche).
+
 ## Phase C: Selbstorganisation (synthetische Muster) — validiert
 Kein externer Datensatz nötig, Lauf in Sekunden.
 1. Lauf:     docker compose run --rm build ./build/cllm --phase C
