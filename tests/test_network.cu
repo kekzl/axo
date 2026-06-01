@@ -18,5 +18,25 @@ int main() {
     // I_post = 2.0; v += (1/20)*(-0+2.0)=0.1 >= 0.05 -> Spike
     CHECK(post.size() == 1);
     CHECK(post[0] == 1);
+
+    {
+        // 4 pre, 1 post, Lernen an. pre0..1 feuern immer mit post korreliert,
+        // pre2..3 nie. Erwartung: W[0],W[1] wachsen, W[2],W[3] nicht.
+        NetParams np; np.n_pre = 4; np.n_post = 1;
+        np.lif.v_thresh = 0.05f;            // feuert leicht
+        np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.01f; np.stdp.w_max = 1.0f;
+        np.stdp.tau_pre = 20.0f; np.stdp.tau_post = 20.0f;
+        Network net2(np);
+        std::vector<float> W0 = {0.3f, 0.3f, 0.3f, 0.3f};
+        net2.set_weights(W0);
+        std::vector<unsigned char> pre = {1, 1, 0, 0};
+        for (int t = 0; t < 200; ++t) net2.step_with_pre_spikes(pre, /*learn=*/true);
+        auto W = net2.get_weights();
+        CHECK(W[0] > W0[0]);    // verstärkt (kausal korreliert)
+        CHECK(W[1] > W0[1]);
+        CHECK_NEAR(W[2], 0.3, 1e-6);   // nie aktiv -> unverändert
+        CHECK_NEAR(W[3], 0.3, 1e-6);
+    }
+
     REPORT();
 }
