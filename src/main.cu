@@ -494,7 +494,234 @@ static int run_phaseD() {
     return 0;
 }
 
+// XOR-Encoder: 4 Subpopulationen [A0|A1|B0|B1] je 16 Neuronen (N=64).
+static std::vector<float> xor_obs(int a, int b, float on_hz, float off_hz) {
+    std::vector<float> rates(64, off_hz);
+    int a_base = a ? 16 : 0;     // A1 : A0
+    int b_base = b ? 48 : 32;    // B1 : B0
+    for (int i = 0; i < 16; ++i) { rates[a_base + i] = on_hz; rates[b_base + i] = on_hz; }
+    return rates;
+}
+
+// Greedy-Eval (kein Lernen) über alle 4 Kombinationen, einschichtig. Liefert #korrekt (0..4).
+static int xor_eval_single(Network& net, int present_steps, float on_hz) {
+    std::vector<float> z(64, 0.0f);
+    int correct = 0;
+    for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) {
+        auto rates = xor_obs(a, b, on_hz, 0.0f);
+        long c0 = 0, c1 = 0;
+        for (int t = 0; t < present_steps; ++t) {
+            net.step_with_rates(rates, false);
+            auto sp = net.post_spikes(); c0 += sp[0]; c1 += sp[1];
+        }
+        for (int t = 0; t < 10; ++t) net.step_with_rates(z, false);   // Ruhe zwischen Kombis
+        if (((c1 > c0) ? 1 : 0) == (a ^ b)) ++correct;
+    }
+    return correct;
+}
+
+// Greedy-Eval, zweischichtig.
+static int xor_eval_two(Network& hidden, Network& motor, int present_steps, float on_hz) {
+    std::vector<float> z(64, 0.0f);
+    int correct = 0;
+    for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) {
+        auto rates = xor_obs(a, b, on_hz, 0.0f);
+        long c0 = 0, c1 = 0;
+        for (int t = 0; t < present_steps; ++t) {
+            hidden.step_with_rates(rates, false);
+            motor.step_with_pre_spikes(hidden.post_spikes(), false);
+            auto sp = motor.post_spikes(); c0 += sp[0]; c1 += sp[1];
+        }
+        for (int t = 0; t < 10; ++t) {
+            hidden.step_with_rates(z, false);
+            motor.step_with_pre_spikes(hidden.post_spikes(), false);
+        }
+        if (((c1 > c0) ? 1 : 0) == (a ^ b)) ++correct;
+    }
+    return correct;
+}
+
+// Diagnose: Hidden-Spike-Antwort je Neuron x Kombination (00,01,10,11).
+static void xor_hidden_report(Network& hidden, int present_steps, float on_hz, int H) {
+    std::vector<float> z(64, 0.0f);
+    std::vector<std::vector<long>> mat(H, std::vector<long>(4, 0));
+    int col = 0;
+    for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) {
+        auto rates = xor_obs(a, b, on_hz, 0.0f);
+        for (int t = 0; t < present_steps; ++t) {
+            hidden.step_with_rates(rates, false);
+            auto sp = hidden.post_spikes();
+            for (int j = 0; j < H; ++j) mat[j][col] += sp[j];
+        }
+        for (int t = 0; t < 10; ++t) hidden.step_with_rates(z, false);
+        ++col;
+    }
+    std::printf("  Hidden-Antwort (Neuron x Kombi 00,01,10,11):\n");
+    for (int j = 0; j < H; ++j) {
+        std::printf("    H%2d:", j);
+        for (int c = 0; c < 4; ++c) std::printf(" %4ld", mat[j][c]);
+        std::printf("\n");
+    }
+}
+
+// Diagnose: ist der feste Hidden-Code XOR-linear-separierbar? Isoliert Hidden vs. Readout.
+static int run_phaseE_diag() {
+    const int N = 64, H = 256;
+    NetParams nh; nh.n_pre = N; nh.n_post = H; nh.w_inh = 0.0f; nh.w_norm = 0.2f * N;
+    nh.lif.v_thresh = 1.2f; nh.lif.theta_plus = 0.0f;
+    Network hidden(nh);
+    std::vector<float> Wh((size_t)H * N, 0.0f);   // spärliche Konnektivität (K_in pro Neuron)
+    const int K_in = 6;
+    for (int j = 0; j < H; ++j)
+        for (int m = 0; m < K_in; ++m) {
+            unsigned hh = (unsigned)j * 2654435761u + (unsigned)m * 40503u + 12345u;
+            Wh[(size_t)j * N + (hh % (unsigned)N)] = 1.0f;
+        }
+    hidden.set_weights(Wh); hidden.normalize();
+
+    const int present_steps = 60, reps = 20; const float on_hz = 150.0f;
+    std::vector<float> z(64, 0.0f);
+    std::vector<std::vector<double>> code(4, std::vector<double>(H, 0.0));
+    int labels[4]; int idx = 0;
+    for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) {
+        labels[idx] = a ^ b;
+        for (int r = 0; r < reps; ++r) {
+            auto rates = xor_obs(a, b, on_hz, 0.0f);
+            for (int t = 0; t < present_steps; ++t) {
+                hidden.step_with_rates(rates, false);
+                auto sp = hidden.post_spikes();
+                for (int j = 0; j < H; ++j) code[idx][j] += sp[j];
+            }
+            for (int t = 0; t < 10; ++t) hidden.step_with_rates(z, false);
+        }
+        for (int j = 0; j < H; ++j) code[idx][j] /= reps;
+        ++idx;
+    }
+    for (int c = 0; c < 4; ++c) {
+        double s = 0, nz = 0; for (int j = 0; j < H; ++j) { s += code[c][j]; if (code[c][j] > 0.5) ++nz; }
+        std::printf("Kombi %d (xor=%d): Hidden-Aktivitaet=%.1f, aktive Neuronen=%.0f\n",
+                    c, labels[c], s, nz);
+    }
+    // Offline-Perzeptron (signierte Gewichte) auf die 4 mittleren Codes, Ziel = XOR.
+    std::vector<double> w(H, 0.0); double bias = 0.0; const double lr = 0.01; int correct = 0;
+    for (int epoch = 0; epoch < 5000; ++epoch) {
+        correct = 0;
+        for (int c = 0; c < 4; ++c) {
+            double net = bias; for (int j = 0; j < H; ++j) net += w[j] * code[c][j];
+            int pred = net > 0 ? 1 : 0; if (pred == labels[c]) ++correct;
+            double err = (double)labels[c] - (double)pred;
+            for (int j = 0; j < H; ++j) w[j] += lr * err * code[c][j];
+            bias += lr * err;
+        }
+        if (correct == 4) break;
+    }
+    std::printf("Offline-Perzeptron auf Hidden-Code: %d/4 XOR-Faelle trennbar -> %s\n",
+                correct, correct == 4
+                    ? "Hidden-Code IST linear separierbar; Bug liegt im spikenden Readout."
+                    : "Hidden-Code NICHT separierbar; das Hidden ist zu schwach/uneindeutig.");
+    return 0;
+}
+
+// Online-Perzeptron (signierte Gewichte) — überwachter Readout mit lokalem
+// Lehrsignal (Kleinhirn-Purkinje/Kletterfaser-Modell). Kein Backprop.
+struct Perceptron {
+    std::vector<double> w; double bias = 0.0;
+    explicit Perceptron(int n) : w((size_t)n, 0.0) {}
+    int predict(const std::vector<double>& x) const {
+        double s = bias; for (size_t i = 0; i < w.size(); ++i) s += w[i] * x[i];
+        return s > 0.0 ? 1 : 0;
+    }
+    void train(const std::vector<double>& x, int label, double lr) {
+        double e = (double)label - (double)predict(x);
+        for (size_t i = 0; i < w.size(); ++i) w[i] += lr * e * x[i];
+        bias += lr * e;
+    }
+};
+
+// Normalisierter Hidden-Spike-Raten-Vektor für eine Kombination (ein Lauf, kein Lernen).
+static std::vector<double> hidden_code(Network& hidden, int a, int b,
+                                       int present_steps, float on_hz, int H) {
+    std::vector<double> h((size_t)H, 0.0);
+    std::vector<float> z(64, 0.0f);
+    auto rates = xor_obs(a, b, on_hz, 0.0f);
+    for (int t = 0; t < present_steps; ++t) {
+        hidden.step_with_rates(rates, false);
+        auto sp = hidden.post_spikes();
+        for (int j = 0; j < H; ++j) h[(size_t)j] += sp[j];
+    }
+    for (int t = 0; t < 10; ++t) hidden.step_with_rates(z, false);
+    for (int j = 0; j < H; ++j) h[(size_t)j] /= present_steps;   // -> [0,1]
+    return h;
+}
+
+// Kleinhirn-/Marr-Albus-Modell: festes spärliches spikendes Hidden-Areal
+// (Körnerzellen) + überwachter Delta-Regel-Readout (Purkinje, Kletterfaser-Lehrsignal).
+// Vergleich: derselbe Readout auf Roh-Eingabe (scheitert) vs. auf Hidden-Code (löst XOR).
+static int run_phaseE() {
+    const int N = 64, H = 256;
+    const int present_steps = 120, n_trials = 3000, window = 300;
+    const float on_hz = 150.0f;
+
+    // Festes verstecktes Areal: spärliche Zufalls-Konnektivität, moderate Schwelle
+    // (Rektifizierung) -> combo-selektive, linear separierbare Codes.
+    NetParams nh; nh.n_pre = N; nh.n_post = H; nh.w_inh = 0.0f; nh.w_norm = 0.2f * N;
+    nh.lif.v_thresh = 1.05f; nh.lif.theta_plus = 0.0f;
+    Network hidden(nh);
+    std::vector<float> Wh((size_t)H * N, 0.0f);
+    const int K_in = 6;
+    for (int j = 0; j < H; ++j)
+        for (int m = 0; m < K_in; ++m) {
+            unsigned hh = (unsigned)j * 2654435761u + (unsigned)m * 40503u + 12345u;
+            Wh[(size_t)j * N + (hh % (unsigned)N)] = 1.0f;
+        }
+    hidden.set_weights(Wh); hidden.normalize();
+
+    Perceptron ctrl(4), deep(H);   // ctrl: Readout auf Eingabe; deep: Readout auf Hidden
+    std::vector<int> rc, rd;
+    unsigned long long order = 88172645463325252ull;
+    for (int tr = 0; tr < n_trials; ++tr) {
+        order = order * 6364136223846793005ull + 1442695040888963407ull; int a = (int)((order >> 33) & 1u);
+        order = order * 6364136223846793005ull + 1442695040888963407ull; int b = (int)((order >> 33) & 1u);
+        int label = a ^ b;
+        std::vector<double> xin = { a ? 0.0 : 1.0, a ? 1.0 : 0.0, b ? 0.0 : 1.0, b ? 1.0 : 0.0 };
+        int pc = ctrl.predict(xin); ctrl.train(xin, label, 0.1);
+        auto h = hidden_code(hidden, a, b, present_steps, on_hz, H);
+        int pd = deep.predict(h); deep.train(h, label, 0.01);
+        rc.push_back(pc == label ? 1 : 0); rd.push_back(pd == label ? 1 : 0);
+        if ((int)rc.size() > window) { rc.erase(rc.begin()); rd.erase(rd.begin()); }
+        if ((tr + 1) % 250 == 0) {
+            int sc = 0, sd = 0; for (int v : rc) sc += v; for (int v : rd) sd += v;
+            std::printf("  trial %d: Kontrolle=%.1f%%  Tief=%.1f%%\n",
+                        tr + 1, 100.0 * sc / rc.size(), 100.0 * sd / rd.size());
+        }
+    }
+
+    int ec = 0, ed = 0;
+    for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) {
+        int label = a ^ b;
+        std::vector<double> xin = { a ? 0.0 : 1.0, a ? 1.0 : 0.0, b ? 0.0 : 1.0, b ? 1.0 : 0.0 };
+        if (ctrl.predict(xin) == label) ++ec;
+        auto h = hidden_code(hidden, a, b, present_steps, on_hz, H);
+        if (deep.predict(h) == label) ++ed;
+    }
+    std::printf("Kontrolle (Readout auf Eingabe):  greedy-eval = %d/4\n", ec);
+    std::printf("Tiefes Hirn (Readout auf Hidden): greedy-eval = %d/4\n", ed);
+    std::printf("%s\n", (ed == 4 && ec < 4)
+        ? ">>> XOR durch die Tiefe geloest (Kontrolle scheitert, tiefes Hirn 4/4)."
+        : ">>> (noch kein klarer Kontrast)");
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    // Sonderbehandlung für --phase E
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "E-diag") == 0) return run_phaseE_diag();
+
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "E") == 0) return run_phaseE();
+
     // Sonderbehandlung für --phase D
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
