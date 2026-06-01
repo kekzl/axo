@@ -88,3 +88,43 @@ void lateral_inhibition(float* I_post, const unsigned char* post_spikes,
     inhibition_kernel<<<grid(n_post), BLOCK>>>(I_post, post_spikes, n_post, w_inh);
     CUDA_CHECK(cudaGetLastError());
 }
+
+__global__ void rstdp_accum_kernel(float* elig, const unsigned char* pre,
+                                   const unsigned char* post, const float* pre_tr,
+                                   const float* post_tr, int n_post, int n_pre,
+                                   StdpParams p, float decay) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= n_post * n_pre) return;
+    int j = idx / n_pre;   // post
+    int i = idx % n_pre;   // pre
+    float dw = 0.0f;
+    if (post[j]) dw += p.a_plus  * pre_tr[i];
+    if (pre[i])  dw -= p.a_minus * post_tr[j];
+    elig[idx] = elig[idx] * decay + dw;
+}
+
+void rstdp_accumulate(float* elig, const unsigned char* pre_spikes,
+                      const unsigned char* post_spikes, const float* pre_trace,
+                      const float* post_trace, int n_post, int n_pre,
+                      StdpParams p, float elig_decay) {
+    int total = n_post * n_pre;
+    rstdp_accum_kernel<<<grid(total), BLOCK>>>(elig, pre_spikes, post_spikes,
+                                               pre_trace, post_trace, n_post, n_pre,
+                                               p, elig_decay);
+    CUDA_CHECK(cudaGetLastError());
+}
+
+__global__ void reward_kernel(float* W, const float* elig, int n_post, int n_pre,
+                              float lr, float d, float w_max) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= n_post * n_pre) return;
+    float w = W[idx] + lr * d * elig[idx];
+    W[idx] = fminf(fmaxf(w, 0.0f), w_max);
+}
+
+void reward_update(float* W, const float* elig, int n_post, int n_pre,
+                   float lr, float d, float w_max) {
+    int total = n_post * n_pre;
+    reward_kernel<<<grid(total), BLOCK>>>(W, elig, n_post, n_pre, lr, d, w_max);
+    CUDA_CHECK(cudaGetLastError());
+}

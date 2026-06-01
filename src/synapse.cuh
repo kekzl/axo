@@ -21,3 +21,14 @@ void stdp_update(float* W, const unsigned char* pre_spikes,
 // Gewichts-Normalisierung: skaliert die Eingangsgewichte jedes post-Neurons so,
 // dass ihre Summe = target ist (erzwingt synaptische Konkurrenz). target<=0 => no-op.
 void normalize_weights(float* W, int n_post, int n_pre, float target);
+
+// R-STDP: akkumuliert die STDP-Änderung in eine Eligibility-Spur (KEIN W-Update).
+// elig = elig*decay + (a_plus*pre_trace bei post-Spike) - (a_minus*post_trace bei pre-Spike).
+void rstdp_accumulate(float* elig, const unsigned char* pre_spikes,
+                      const unsigned char* post_spikes, const float* pre_trace,
+                      const float* post_trace, int n_post, int n_pre,
+                      StdpParams p, float elig_decay);
+
+// Reward-gated Update: W = clip(W + lr*d*elig, 0, w_max).
+void reward_update(float* W, const float* elig, int n_post, int n_pre,
+                   float lr, float d, float w_max);
