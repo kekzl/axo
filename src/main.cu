@@ -622,109 +622,93 @@ static int run_phaseE_diag() {
     return 0;
 }
 
+// Online-Perzeptron (signierte Gewichte) — überwachter Readout mit lokalem
+// Lehrsignal (Kleinhirn-Purkinje/Kletterfaser-Modell). Kein Backprop.
+struct Perceptron {
+    std::vector<double> w; double bias = 0.0;
+    explicit Perceptron(int n) : w((size_t)n, 0.0) {}
+    int predict(const std::vector<double>& x) const {
+        double s = bias; for (size_t i = 0; i < w.size(); ++i) s += w[i] * x[i];
+        return s > 0.0 ? 1 : 0;
+    }
+    void train(const std::vector<double>& x, int label, double lr) {
+        double e = (double)label - (double)predict(x);
+        for (size_t i = 0; i < w.size(); ++i) w[i] += lr * e * x[i];
+        bias += lr * e;
+    }
+};
+
+// Normalisierter Hidden-Spike-Raten-Vektor für eine Kombination (ein Lauf, kein Lernen).
+static std::vector<double> hidden_code(Network& hidden, int a, int b,
+                                       int present_steps, float on_hz, int H) {
+    std::vector<double> h((size_t)H, 0.0);
+    std::vector<float> z(64, 0.0f);
+    auto rates = xor_obs(a, b, on_hz, 0.0f);
+    for (int t = 0; t < present_steps; ++t) {
+        hidden.step_with_rates(rates, false);
+        auto sp = hidden.post_spikes();
+        for (int j = 0; j < H; ++j) h[(size_t)j] += sp[j];
+    }
+    for (int t = 0; t < 10; ++t) hidden.step_with_rates(z, false);
+    for (int j = 0; j < H; ++j) h[(size_t)j] /= present_steps;   // -> [0,1]
+    return h;
+}
+
+// Kleinhirn-/Marr-Albus-Modell: festes spärliches spikendes Hidden-Areal
+// (Körnerzellen) + überwachter Delta-Regel-Readout (Purkinje, Kletterfaser-Lehrsignal).
+// Vergleich: derselbe Readout auf Roh-Eingabe (scheitert) vs. auf Hidden-Code (löst XOR).
 static int run_phaseE() {
-    const int N = 64, A = 2, H = 256;
-    const int present_steps = 60, n_trials = 4000, window = 200;
-    const float on_hz = 150.0f, off_hz = 0.0f;
-    const float lr0 = 0.03f, lr_halflife = 1500.0f;
+    const int N = 64, H = 256;
+    const int present_steps = 120, n_trials = 3000, window = 300;
+    const float on_hz = 150.0f;
 
-    // ---------- 1) Einschichtige Kontrolle (N -> A, R-STDP) ----------
-    {
-        NetParams np; np.n_pre = N; np.n_post = A; np.w_inh = 0.6f; np.w_norm = 0.2f * N;
-        np.lif.v_thresh = 0.15f; np.lif.theta_plus = 0.0f;
-        np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.015f; np.stdp.w_max = 1.0f;
-        Network net(np);
-        std::vector<float> W((size_t)A * N);
-        for (size_t k = 0; k < W.size(); ++k)
-            W[k] = 0.15f + 0.1f * float((k * 1103515245u + 12345u) & 0xFFFF) / 65535.0f;
-        net.set_weights(W); net.normalize();
-
-        unsigned long long order = 88172645463325252ull;
-        std::vector<int> recent;
-        for (int tr = 0; tr < n_trials; ++tr) {
-            order = order * 6364136223846793005ull + 1442695040888963407ull; int a = (int)((order >> 33) & 1u);
-            order = order * 6364136223846793005ull + 1442695040888963407ull; int b = (int)((order >> 33) & 1u);
-            int label = a ^ b;
-            net.set_rstdp_mode(true, 0.95f, lr0 / (1.0f + tr / lr_halflife));
-            net.clear_eligibility();
-            auto rates = xor_obs(a, b, on_hz, off_hz);
-            long c0 = 0, c1 = 0;
-            for (int t = 0; t < present_steps; ++t) {
-                net.step_with_rates(rates, true);
-                auto sp = net.post_spikes(); c0 += sp[0]; c1 += sp[1];
-            }
-            int action = (c1 > c0) ? 1 : 0;
-            net.apply_reward(action == label ? 1.0f : -1.0f); net.normalize();
-            recent.push_back(action == label ? 1 : 0);
-            if ((int)recent.size() > window) recent.erase(recent.begin());
-            if ((tr + 1) % 500 == 0) {
-                int s = 0; for (int v : recent) s += v;
-                std::printf("  [1-Schicht] trial %d: hit-rate = %.1f%%\n",
-                            tr + 1, 100.0 * s / recent.size());
-            }
+    // Festes verstecktes Areal: spärliche Zufalls-Konnektivität, moderate Schwelle
+    // (Rektifizierung) -> combo-selektive, linear separierbare Codes.
+    NetParams nh; nh.n_pre = N; nh.n_post = H; nh.w_inh = 0.0f; nh.w_norm = 0.2f * N;
+    nh.lif.v_thresh = 1.05f; nh.lif.theta_plus = 0.0f;
+    Network hidden(nh);
+    std::vector<float> Wh((size_t)H * N, 0.0f);
+    const int K_in = 6;
+    for (int j = 0; j < H; ++j)
+        for (int m = 0; m < K_in; ++m) {
+            unsigned hh = (unsigned)j * 2654435761u + (unsigned)m * 40503u + 12345u;
+            Wh[(size_t)j * N + (hh % (unsigned)N)] = 1.0f;
         }
-        std::printf("Kontrolle (1 Schicht): greedy-eval = %d/4 korrekt\n",
-                    xor_eval_single(net, present_steps, on_hz));
+    hidden.set_weights(Wh); hidden.normalize();
+
+    Perceptron ctrl(4), deep(H);   // ctrl: Readout auf Eingabe; deep: Readout auf Hidden
+    std::vector<int> rc, rd;
+    unsigned long long order = 88172645463325252ull;
+    for (int tr = 0; tr < n_trials; ++tr) {
+        order = order * 6364136223846793005ull + 1442695040888963407ull; int a = (int)((order >> 33) & 1u);
+        order = order * 6364136223846793005ull + 1442695040888963407ull; int b = (int)((order >> 33) & 1u);
+        int label = a ^ b;
+        std::vector<double> xin = { a ? 0.0 : 1.0, a ? 1.0 : 0.0, b ? 0.0 : 1.0, b ? 1.0 : 0.0 };
+        int pc = ctrl.predict(xin); ctrl.train(xin, label, 0.1);
+        auto h = hidden_code(hidden, a, b, present_steps, on_hz, H);
+        int pd = deep.predict(h); deep.train(h, label, 0.01);
+        rc.push_back(pc == label ? 1 : 0); rd.push_back(pd == label ? 1 : 0);
+        if ((int)rc.size() > window) { rc.erase(rc.begin()); rd.erase(rd.begin()); }
+        if ((tr + 1) % 250 == 0) {
+            int sc = 0, sd = 0; for (int v : rc) sc += v; for (int v : rd) sd += v;
+            std::printf("  trial %d: Kontrolle=%.1f%%  Tief=%.1f%%\n",
+                        tr + 1, 100.0 * sc / rc.size(), 100.0 * sd / rd.size());
+        }
     }
 
-    // ---------- 2) Zweischichtiges Hirn (N -> H STDP -> A R-STDP) ----------
-    {
-        // Verstecktes Areal als FESTE expansive Zufalls-Projektion (kein Lernen) —
-        // wie Kleinhirn/Mushroom-Body: viele Neuronen, hohe Schwelle, starkes WTA ->
-        // jede Kombination aktiviert ein eigenes spärliches Muster. (Gelerntes STDP-
-        // Hidden bildet nur Einzelmerkmal-Detektoren -> XOR bliebe linear unlösbar.)
-        // Random rectified features: KEINE laterale Hemmung, moderate Schwelle als
-        // Rektifizierung (Nichtlinearität). Viele Neuronen feuern graduiert & zuverlässig.
-        NetParams nh; nh.n_pre = N; nh.n_post = H; nh.w_inh = 0.0f; nh.w_norm = 0.2f * N;
-        nh.lif.v_thresh = 1.2f; nh.lif.theta_plus = 0.0f;
-        Network hidden(nh);
-        std::vector<float> Wh((size_t)H * N, 0.0f);   // spärliche Konnektivität (K_in pro Neuron)
-        const int K_in = 6;
-        for (int j = 0; j < H; ++j)
-            for (int m = 0; m < K_in; ++m) {
-                unsigned hh = (unsigned)j * 2654435761u + (unsigned)m * 40503u + 12345u;
-                Wh[(size_t)j * N + (hh % (unsigned)N)] = 1.0f;
-            }
-        hidden.set_weights(Wh); hidden.normalize();
-
-        NetParams nm; nm.n_pre = H; nm.n_post = A; nm.w_inh = 0.6f; nm.w_norm = 0.0f;        // Readout ohne Normalisierung (frei diskriminativ)
-        nm.lif.v_thresh = 0.1f; nm.lif.theta_plus = 0.0f;
-        nm.stdp.a_plus = 0.02f; nm.stdp.a_minus = 0.015f; nm.stdp.w_max = 1.0f;
-        Network motor(nm);
-        std::vector<float> Wm((size_t)A * H);
-        for (size_t k = 0; k < Wm.size(); ++k)
-            Wm[k] = 0.15f + 0.1f * float((k * 40503u + 7u) & 0xFFFF) / 65535.0f;
-        motor.set_weights(Wm); motor.normalize();
-
-        unsigned long long order = 88172645463325252ull;
-        std::vector<int> recent;
-        for (int tr = 0; tr < n_trials; ++tr) {
-            order = order * 6364136223846793005ull + 1442695040888963407ull; int a = (int)((order >> 33) & 1u);
-            order = order * 6364136223846793005ull + 1442695040888963407ull; int b = (int)((order >> 33) & 1u);
-            int label = a ^ b;
-            motor.set_rstdp_mode(true, 0.95f, lr0 / (1.0f + tr / lr_halflife));
-            motor.clear_eligibility();
-            auto rates = xor_obs(a, b, on_hz, off_hz);
-            long c0 = 0, c1 = 0;
-            for (int t = 0; t < present_steps; ++t) {
-                hidden.step_with_rates(rates, false);                  // festes Hidden, kein Lernen
-                motor.step_with_pre_spikes(hidden.post_spikes(), true); // nur der Readout lernt
-                auto sp = motor.post_spikes(); c0 += sp[0]; c1 += sp[1];
-            }
-            int action = (c1 > c0) ? 1 : 0;
-            motor.apply_reward(action == label ? 1.0f : -1.0f); motor.normalize();
-            recent.push_back(action == label ? 1 : 0);
-            if ((int)recent.size() > window) recent.erase(recent.begin());
-            if ((tr + 1) % 500 == 0) {
-                int s = 0; for (int v : recent) s += v;
-                std::printf("  [2-Schicht] trial %d: hit-rate = %.1f%%\n",
-                            tr + 1, 100.0 * s / recent.size());
-            }
-        }
-        xor_hidden_report(hidden, present_steps, on_hz, H);
-        std::printf("Tiefes Hirn (2 Schichten): greedy-eval = %d/4 korrekt\n",
-                    xor_eval_two(hidden, motor, present_steps, on_hz));
+    int ec = 0, ed = 0;
+    for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) {
+        int label = a ^ b;
+        std::vector<double> xin = { a ? 0.0 : 1.0, a ? 1.0 : 0.0, b ? 0.0 : 1.0, b ? 1.0 : 0.0 };
+        if (ctrl.predict(xin) == label) ++ec;
+        auto h = hidden_code(hidden, a, b, present_steps, on_hz, H);
+        if (deep.predict(h) == label) ++ed;
     }
+    std::printf("Kontrolle (Readout auf Eingabe):  greedy-eval = %d/4\n", ec);
+    std::printf("Tiefes Hirn (Readout auf Hidden): greedy-eval = %d/4\n", ed);
+    std::printf("%s\n", (ed == 4 && ec < 4)
+        ? ">>> XOR durch die Tiefe geloest (Kontrolle scheitert, tiefes Hirn 4/4)."
+        : ">>> (noch kein klarer Kontrast)");
     return 0;
 }
 
