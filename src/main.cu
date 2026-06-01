@@ -331,8 +331,9 @@ static int run_phaseB() {
     net.set_weights(W);
     net.normalize();
 
-    const int present_steps = 40, max_steps = 2 * L, n_episodes = 6000;
+    const int present_steps = 30, max_steps = 2 * L, n_episodes = 5000;
     const float on_hz = 150.0f, off_hz = 0.0f;
+    const float lr0 = 0.03f, lr_halflife = 1500.0f;   // Lernraten-Annealing (Stabilität)
     const int window = 200;
     std::vector<float> zero(N, 0.0f);
 
@@ -344,6 +345,9 @@ static int run_phaseB() {
         int start = (int)((order >> 33) % (unsigned)L);
         if (start == FOOD) start = (start + 1) % L;   // nicht auf dem Futter starten
         Track tr = track_make(L, FOOD, start);
+
+        // Lernrate sinkt über die Episoden -> konvergierte Politik wird stabilisiert
+        net.set_rstdp_mode(true, 0.98f, lr0 / (1.0f + ep / lr_halflife));
 
         net.clear_eligibility();
         bool done = false; float reward = 0.0f; int steps = 0;
