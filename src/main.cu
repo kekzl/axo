@@ -564,6 +564,64 @@ static void xor_hidden_report(Network& hidden, int present_steps, float on_hz, i
     }
 }
 
+// Diagnose: ist der feste Hidden-Code XOR-linear-separierbar? Isoliert Hidden vs. Readout.
+static int run_phaseE_diag() {
+    const int N = 64, H = 256;
+    NetParams nh; nh.n_pre = N; nh.n_post = H; nh.w_inh = 0.0f; nh.w_norm = 0.2f * N;
+    nh.lif.v_thresh = 1.2f; nh.lif.theta_plus = 0.0f;
+    Network hidden(nh);
+    std::vector<float> Wh((size_t)H * N, 0.0f);   // spärliche Konnektivität (K_in pro Neuron)
+    const int K_in = 6;
+    for (int j = 0; j < H; ++j)
+        for (int m = 0; m < K_in; ++m) {
+            unsigned hh = (unsigned)j * 2654435761u + (unsigned)m * 40503u + 12345u;
+            Wh[(size_t)j * N + (hh % (unsigned)N)] = 1.0f;
+        }
+    hidden.set_weights(Wh); hidden.normalize();
+
+    const int present_steps = 60, reps = 20; const float on_hz = 150.0f;
+    std::vector<float> z(64, 0.0f);
+    std::vector<std::vector<double>> code(4, std::vector<double>(H, 0.0));
+    int labels[4]; int idx = 0;
+    for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) {
+        labels[idx] = a ^ b;
+        for (int r = 0; r < reps; ++r) {
+            auto rates = xor_obs(a, b, on_hz, 0.0f);
+            for (int t = 0; t < present_steps; ++t) {
+                hidden.step_with_rates(rates, false);
+                auto sp = hidden.post_spikes();
+                for (int j = 0; j < H; ++j) code[idx][j] += sp[j];
+            }
+            for (int t = 0; t < 10; ++t) hidden.step_with_rates(z, false);
+        }
+        for (int j = 0; j < H; ++j) code[idx][j] /= reps;
+        ++idx;
+    }
+    for (int c = 0; c < 4; ++c) {
+        double s = 0, nz = 0; for (int j = 0; j < H; ++j) { s += code[c][j]; if (code[c][j] > 0.5) ++nz; }
+        std::printf("Kombi %d (xor=%d): Hidden-Aktivitaet=%.1f, aktive Neuronen=%.0f\n",
+                    c, labels[c], s, nz);
+    }
+    // Offline-Perzeptron (signierte Gewichte) auf die 4 mittleren Codes, Ziel = XOR.
+    std::vector<double> w(H, 0.0); double bias = 0.0; const double lr = 0.01; int correct = 0;
+    for (int epoch = 0; epoch < 5000; ++epoch) {
+        correct = 0;
+        for (int c = 0; c < 4; ++c) {
+            double net = bias; for (int j = 0; j < H; ++j) net += w[j] * code[c][j];
+            int pred = net > 0 ? 1 : 0; if (pred == labels[c]) ++correct;
+            double err = (double)labels[c] - (double)pred;
+            for (int j = 0; j < H; ++j) w[j] += lr * err * code[c][j];
+            bias += lr * err;
+        }
+        if (correct == 4) break;
+    }
+    std::printf("Offline-Perzeptron auf Hidden-Code: %d/4 XOR-Faelle trennbar -> %s\n",
+                correct, correct == 4
+                    ? "Hidden-Code IST linear separierbar; Bug liegt im spikenden Readout."
+                    : "Hidden-Code NICHT separierbar; das Hidden ist zu schwach/uneindeutig.");
+    return 0;
+}
+
 static int run_phaseE() {
     const int N = 64, A = 2, H = 256;
     const int present_steps = 60, n_trials = 4000, window = 200;
@@ -618,14 +676,18 @@ static int run_phaseE() {
         // Random rectified features: KEINE laterale Hemmung, moderate Schwelle als
         // Rektifizierung (Nichtlinearität). Viele Neuronen feuern graduiert & zuverlässig.
         NetParams nh; nh.n_pre = N; nh.n_post = H; nh.w_inh = 0.0f; nh.w_norm = 0.2f * N;
-        nh.lif.v_thresh = 0.85f; nh.lif.theta_plus = 0.0f;
+        nh.lif.v_thresh = 1.2f; nh.lif.theta_plus = 0.0f;
         Network hidden(nh);
-        std::vector<float> Wh((size_t)H * N);
-        for (size_t k = 0; k < Wh.size(); ++k)
-            Wh[k] = 0.05f + 0.3f * float((k * 2654435761u + 12345u) & 0xFFFF) / 65535.0f;
+        std::vector<float> Wh((size_t)H * N, 0.0f);   // spärliche Konnektivität (K_in pro Neuron)
+        const int K_in = 6;
+        for (int j = 0; j < H; ++j)
+            for (int m = 0; m < K_in; ++m) {
+                unsigned hh = (unsigned)j * 2654435761u + (unsigned)m * 40503u + 12345u;
+                Wh[(size_t)j * N + (hh % (unsigned)N)] = 1.0f;
+            }
         hidden.set_weights(Wh); hidden.normalize();
 
-        NetParams nm; nm.n_pre = H; nm.n_post = A; nm.w_inh = 0.6f; nm.w_norm = 0.2f * H;
+        NetParams nm; nm.n_pre = H; nm.n_post = A; nm.w_inh = 0.6f; nm.w_norm = 0.0f;        // Readout ohne Normalisierung (frei diskriminativ)
         nm.lif.v_thresh = 0.1f; nm.lif.theta_plus = 0.0f;
         nm.stdp.a_plus = 0.02f; nm.stdp.a_minus = 0.015f; nm.stdp.w_max = 1.0f;
         Network motor(nm);
@@ -668,6 +730,10 @@ static int run_phaseE() {
 
 int main(int argc, char** argv) {
     // Sonderbehandlung für --phase E
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "E-diag") == 0) return run_phaseE_diag();
+
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "E") == 0) return run_phaseE();
