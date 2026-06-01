@@ -18,6 +18,7 @@ Network::Network(NetParams params) : p_(params) {
     CUDA_CHECK(cudaMalloc(&d_post_, npost));
     CUDA_CHECK(cudaMemset(d_v_, 0, npost * sizeof(float)));
     CUDA_CHECK(cudaMemset(d_theta_, 0, npost * sizeof(float)));
+    CUDA_CHECK(cudaMemset(d_post_, 0, npost));
     CUDA_CHECK(cudaMemset(d_post_trace_, 0, npost * sizeof(float)));
     CUDA_CHECK(cudaMemset(d_pre_trace_, 0, npre * sizeof(float)));
 }
