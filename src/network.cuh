@@ -1,0 +1,42 @@
+#pragma once
+#include "config.cuh"
+#include <vector>
+
+// Besitzt alle Device-Arrays eines zweischichtigen Netzes (pre -> post)
+// und treibt den Zeitschritt-Loop. Lernen (STDP) ist ab Phase 2 aktiv.
+class Network {
+public:
+    explicit Network(NetParams params);
+    ~Network();
+    Network(const Network&) = delete;
+    Network& operator=(const Network&) = delete;
+
+    void set_weights(const std::vector<float>& W);     // Größe n_post*n_pre
+    std::vector<float> get_weights() const;
+
+    // Treibt einen Zeitschritt mit extern gegebenen pre-Spikes.
+    void step_with_pre_spikes(const std::vector<unsigned char>& pre, bool learn);
+
+    // Treibt einen Zeitschritt, wobei pre-Spikes intern via Poisson aus `rates_hz` erzeugt werden.
+    void step_with_rates(const std::vector<float>& rates_hz, bool learn);
+
+    std::vector<unsigned char> post_spikes() const;     // letzter Schritt
+
+private:
+    void run_step(bool learn);
+
+    NetParams p_;
+    unsigned long long step_ = 0;
+    unsigned long long seed_ = 0xC11Eull;
+
+    // Device
+    float* d_W_ = nullptr;
+    float* d_v_ = nullptr;
+    float* d_theta_ = nullptr;
+    float* d_I_ = nullptr;
+    float* d_pre_trace_ = nullptr;
+    float* d_post_trace_ = nullptr;
+    float* d_rates_ = nullptr;
+    unsigned char* d_pre_ = nullptr;
+    unsigned char* d_post_ = nullptr;
+};
