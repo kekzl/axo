@@ -48,8 +48,8 @@ Hardware baubar; der ferne Teil (Phase 5+) ist explizit als Forschung markiert.
 
 ## 3. Tech-Stack & Ausführung
 
-- **Sprache:** C++17 Kern + CUDA-Kernels. Neuronen-State, Synapsen-Matrix, STDP-Kernel und Inhibition vollständig selbst implementiert.
-- **Build:** CMake + `nvcc`, vollständig in einem **Docker-Container** (`nvidia/cuda:*-devel`, CUDA ≥ 12.8 für Blackwell `sm_120`). Kein CUDA/Compiler auf dem Host (Clean-Host-Philosophie).
+- **Sprache:** C++23 Kern + CUDA-Kernels (`nvcc --std=c++23`, offiziell ab CUDA 13.3 für Host- und Device-Code). Neuronen-State, Synapsen-Matrix, STDP-Kernel und Inhibition vollständig selbst implementiert.
+- **Build:** CMake + `nvcc`, vollständig in einem **Docker-Container** (`nvidia/cuda:13.3.*-devel`, deckt Blackwell `sm_120` ab). Kein CUDA/Compiler auf dem Host (Clean-Host-Philosophie).
 - **GPU:** RTX 5090 (32 GB, `sm_120`) via NVIDIA Container Toolkit in den Container durchgereicht.
 - **Datenausgabe:** Der C++-Kern schreibt Spike- und Gewichtsdaten als einfache Binärdateien.
 - **Visualisierung:** Separates, kleines **Python-Container-Skript** (matplotlib) erzeugt Spike-Raster und Rezeptive-Feld-Bilder. Strikt vom Kern getrennt.
@@ -98,5 +98,5 @@ sind als Richtung skizziert und bekommen bei Bedarf eigene Spec-/Plan-Zyklen.
 ## 7. Risiken & offene Punkte
 
 - **Stabilität der Lerndynamik:** SNN+STDP ist empfindlich gegenüber Hyperparametern (Lernraten, Abklingkonstanten, Schwellen). Mitigation: erst auf einfachen synthetischen Mustern stabilisieren, bevor MNIST.
-- **Blackwell-Toolchain:** `sm_120` braucht aktuelle CUDA-Version im Container; in Phase 0 verifizieren.
+- **Blackwell-Toolchain:** `sm_120` + C++23 brauchen CUDA 13.3 im Container; in Phase 0 verifizieren (`nvcc --std=c++23` + Kernel auf der 5090 lauffähig).
 - **Korrektheit ohne Referenz:** Schwer zu sehen, ob die Dynamik "richtig" ist. Mitigation: kleine Einheitentests pro Modul + Visualisierung von Anfang an.
