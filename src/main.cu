@@ -388,7 +388,118 @@ static int run_phaseB() {
     return 0;
 }
 
+// Kombinierte Beobachtung: [Position | Futter] als Eingaberaten (place-cells).
+static std::vector<float> phaseD_obs(const PatternSet& ps_pos, const PatternSet& ps_food,
+                                     int pos, int food, float on_hz, float off_hz) {
+    auto rp = pattern_to_rates(ps_pos, pos, on_hz, off_hz);
+    auto rf = pattern_to_rates(ps_food, food, on_hz, off_hz);
+    std::vector<float> rates;
+    rates.reserve(rp.size() + rf.size());
+    rates.insert(rates.end(), rp.begin(), rp.end());
+    rates.insert(rates.end(), rf.begin(), rf.end());
+    return rates;
+}
+
+static int run_phaseD() {
+    const int NPOS = 32, NFOOD = 32, N = NPOS + NFOOD, L = 7, A = 2;
+    PatternSet ps_pos  = make_patterns(NPOS, L);
+    PatternSet ps_food = make_patterns(NFOOD, L);
+    NetParams np = phaseB_params(N);            // n_pre=N, n_post=2, R-STDP-Setup wie Phase B
+    Network net(np);
+
+    std::vector<float> W((size_t)np.n_post * np.n_pre);
+    for (size_t kk = 0; kk < W.size(); ++kk)
+        W[kk] = 0.15f + 0.1f * float((kk * 1103515245u + 12345u) & 0xFFFF) / 65535.0f;
+    net.set_weights(W);
+    net.normalize();
+
+    const int present_steps = 25, max_steps = 2 * L, n_episodes = 3000;
+    const float on_hz = 150.0f, off_hz = 0.0f;
+    const float lr0 = 0.03f, lr_halflife = 1500.0f;
+    const int window = 200;
+
+    unsigned long long order = 88172645463325252ull;
+    std::vector<int> recent_success, recent_steps;
+
+    for (int ep = 0; ep < n_episodes; ++ep) {
+        order = order * 6364136223846793005ull + 1442695040888963407ull;
+        int start = (int)((order >> 33) % (unsigned)L);
+        order = order * 6364136223846793005ull + 1442695040888963407ull;
+        int food = (int)((order >> 33) % (unsigned)L);
+        if (food == start) food = (food + 1) % L;
+        Track tr = track_make(L, food, start);
+
+        net.set_rstdp_mode(true, 0.98f, lr0 / (1.0f + ep / lr_halflife));
+        bool done = false; float reward = 0.0f; int steps = 0;
+        while (!done && steps < max_steps) {
+            // Reward-Shaping: Sofort-Belohnung pro Schritt (näher zum Futter = +1)
+            int old_dist = (tr.pos > tr.food) ? (tr.pos - tr.food) : (tr.food - tr.pos);
+            auto rates = phaseD_obs(ps_pos, ps_food, tr.pos, tr.food, on_hz, off_hz);
+            net.clear_eligibility();
+            std::vector<long> cnt(A, 0);
+            for (int t = 0; t < present_steps; ++t) {
+                net.step_with_rates(rates, /*learn=*/true);
+                auto sp = net.post_spikes();
+                for (int a = 0; a < A; ++a) cnt[a] += sp[a];
+            }
+            int action = (cnt[1] > cnt[0]) ? 1 : 0;
+            track_step(tr, action, reward, done);
+            int new_dist = (tr.pos > tr.food) ? (tr.pos - tr.food) : (tr.food - tr.pos);
+            net.apply_reward(new_dist < old_dist ? 1.0f : -1.0f);
+            net.normalize();
+            ++steps;
+        }
+
+        recent_success.push_back(done ? 1 : 0);
+        recent_steps.push_back(steps);
+        if ((int)recent_success.size() > window) {
+            recent_success.erase(recent_success.begin());
+            recent_steps.erase(recent_steps.begin());
+        }
+        if ((ep + 1) % 400 == 0) {
+            int s = 0; for (int v : recent_success) s += v;
+            long st = 0; for (int v : recent_steps) st += v;
+            std::printf("  ep %d: success(last %d) = %.1f%%, avg-steps = %.2f\n",
+                        ep + 1, (int)recent_success.size(),
+                        100.0 * s / recent_success.size(),
+                        (double)st / recent_steps.size());
+        }
+    }
+
+    // Generalisierungs-Eval: greedy (kein Lernen) über ALLE (start,food)-Paare
+    int pairs = 0, solved = 0; long tot_steps = 0;
+    for (int start = 0; start < L; ++start)
+        for (int food = 0; food < L; ++food) {
+            if (food == start) continue;
+            Track tr = track_make(L, food, start);
+            bool done = false; float reward = 0.0f; int steps = 0;
+            while (!done && steps < max_steps) {
+                auto rates = phaseD_obs(ps_pos, ps_food, tr.pos, tr.food, on_hz, off_hz);
+                std::vector<long> cnt(A, 0);
+                for (int t = 0; t < present_steps; ++t) {
+                    net.step_with_rates(rates, /*learn=*/false);
+                    auto sp = net.post_spikes();
+                    for (int a = 0; a < A; ++a) cnt[a] += sp[a];
+                }
+                int action = (cnt[1] > cnt[0]) ? 1 : 0;
+                track_step(tr, action, reward, done);
+                ++steps;
+            }
+            ++pairs; if (done) { ++solved; tot_steps += steps; }
+        }
+    std::printf("phase D done: generalization = %d/%d pairs solved (%.1f%%), "
+                "avg-steps(solved) = %.2f\n",
+                solved, pairs, 100.0 * solved / pairs,
+                solved ? (double)tot_steps / solved : 0.0);
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    // Sonderbehandlung für --phase D
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "D") == 0) return run_phaseD();
+
     // Sonderbehandlung für --phase B
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
