@@ -238,7 +238,79 @@ static int run_phaseC() {
     return 0;
 }
 
+// Startparameter für Phase A (werden im Tuning justiert).
+static NetParams phaseA_params(int n) {
+    NetParams np;
+    np.n_pre = n; np.n_post = 4;            // A = 4 Aktionen
+    np.w_inh = 0.6f;
+    np.w_norm = 0.2f * n;
+    np.lif.v_thresh = 0.15f;                // wie Phase C (Bootstrap des Feuerns)
+    np.lif.theta_plus = 0.0f;               // Homöostase aus
+    np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.015f; np.stdp.w_max = 1.0f;
+    return np;
+}
+
+static int run_phaseA() {
+    const int N = 64, S = 4, A = 4;
+    PatternSet ps = make_patterns(N, S);
+    NetParams np = phaseA_params(N);
+    Network net(np);
+    net.set_rstdp_mode(true, /*elig_decay=*/0.95f, /*lr=*/0.02f);
+
+    // kleine zufällige Initialgewichte (deterministisch)
+    std::vector<float> W((size_t)np.n_post * np.n_pre);
+    for (size_t kk = 0; kk < W.size(); ++kk)
+        W[kk] = 0.15f + 0.1f * float((kk * 1103515245u + 12345u) & 0xFFFF) / 65535.0f;
+    net.set_weights(W);
+    net.normalize();
+
+    const int present_steps = 50, rest_steps = 10, n_trials = 4000;
+    const float on_hz = 150.0f, off_hz = 0.0f;
+    const int window = 200;
+    std::vector<float> zero(N, 0.0f);
+
+    unsigned long long order = 88172645463325252ull;
+    std::vector<int> recent;   // letzte `window` Ergebnisse (1=korrekt)
+
+    for (int trial = 0; trial < n_trials; ++trial) {
+        order = order * 6364136223846793005ull + 1442695040888963407ull;
+        int s = (int)((order >> 33) % (unsigned)S);        // Reiz
+        auto rates = pattern_to_rates(ps, s, on_hz, off_hz);
+
+        net.clear_eligibility();
+        std::vector<long> cnt(A, 0);
+        for (int t = 0; t < present_steps; ++t) {
+            net.step_with_rates(rates, /*learn=*/true);     // akkumuliert Eligibility
+            auto sp = net.post_spikes();
+            for (int a = 0; a < A; ++a) cnt[a] += sp[a];
+        }
+        int action = 0; for (int a = 1; a < A; ++a) if (cnt[a] > cnt[action]) action = a;
+        int correct = s;                                    // triviale Umgebung
+        float d = (action == correct) ? 1.0f : -1.0f;       // Dopamin
+        net.apply_reward(d);
+        net.normalize();
+        for (int t = 0; t < rest_steps; ++t) net.step_with_rates(zero, false);
+
+        recent.push_back(action == correct ? 1 : 0);
+        if ((int)recent.size() > window) recent.erase(recent.begin());
+        if ((trial + 1) % 200 == 0) {
+            int w = 0; for (int v : recent) w += v;
+            std::printf("  trial %d: hit-rate(last %d) = %.1f%%\n",
+                        trial + 1, (int)recent.size(), 100.0 * w / recent.size());
+        }
+    }
+    int w = 0; for (int v : recent) w += v;
+    std::printf("phase A done: final hit-rate(last %d) = %.1f%% (Zufall = %.1f%%)\n",
+                (int)recent.size(), 100.0 * w / recent.size(), 100.0 / A);
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    // Sonderbehandlung für --phase A
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "A") == 0) return run_phaseA();
+
     // Sonderbehandlung für --phase C
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
