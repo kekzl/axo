@@ -49,7 +49,7 @@ Hardware baubar; der ferne Teil (Phase 5+) ist explizit als Forschung markiert.
 ## 3. Tech-Stack & Ausführung
 
 - **Sprache:** C++23 Kern + CUDA-Kernels (`nvcc --std=c++23`, offiziell ab CUDA 13.3 für Host- und Device-Code). Neuronen-State, Synapsen-Matrix, STDP-Kernel und Inhibition vollständig selbst implementiert.
-- **Build:** CMake + `nvcc`, vollständig in einem **Docker-Container** (`nvidia/cuda:13.3.*-devel`, deckt Blackwell `sm_120` ab). Kein CUDA/Compiler auf dem Host (Clean-Host-Philosophie).
+- **Build:** CMake + `nvcc`, vollständig in einem **Docker-Container**. Da NVIDIA noch kein fertiges `nvidia/cuda:13.3`-Image veröffentlicht hat, wird das **13.3-Toolkit per apt ins `13.2.1-devel`-Image installiert** (`cuda-nvcc-13-3`, `cuda-cudart-dev-13-3`, `libcurand-dev-13-3`). Als **Host-Compiler ist g++-14 nötig** — Ubuntu-24.04-Standard gcc-13 trägt C++23 nicht, nvcc fällt sonst still auf C++17 zurück. Kein CUDA/Compiler auf dem Host (Clean-Host-Philosophie). **In Phase 0 verifiziert:** `__cplusplus=202302` + Kernel auf der RTX 5090 lauffähig.
 - **GPU:** RTX 5090 (32 GB, `sm_120`) via NVIDIA Container Toolkit in den Container durchgereicht.
 - **Datenausgabe:** Der C++-Kern schreibt Spike- und Gewichtsdaten als einfache Binärdateien.
 - **Visualisierung:** Separates, kleines **Python-Container-Skript** (matplotlib) erzeugt Spike-Raster und Rezeptive-Feld-Bilder. Strikt vom Kern getrennt.
@@ -98,5 +98,5 @@ sind als Richtung skizziert und bekommen bei Bedarf eigene Spec-/Plan-Zyklen.
 ## 7. Risiken & offene Punkte
 
 - **Stabilität der Lerndynamik:** SNN+STDP ist empfindlich gegenüber Hyperparametern (Lernraten, Abklingkonstanten, Schwellen). Mitigation: erst auf einfachen synthetischen Mustern stabilisieren, bevor MNIST.
-- **Blackwell-Toolchain:** `sm_120` + C++23 brauchen CUDA 13.3 im Container; in Phase 0 verifizieren (`nvcc --std=c++23` + Kernel auf der 5090 lauffähig).
+- **Blackwell-Toolchain:** `sm_120` + C++23 brauchen CUDA 13.3 + g++-14 im Container. **Bereits empirisch verifiziert** (nvcc 13.3 via apt, `-ccbin g++-14 --std=c++23 -arch=sm_120` → `__cplusplus=202302`, Kernel lief auf der 5090). Sobald NVIDIA ein offizielles `nvidia/cuda:13.3`-Image veröffentlicht, kann das Dockerfile darauf vereinfacht werden.
 - **Korrektheit ohne Referenz:** Schwer zu sehen, ob die Dynamik "richtig" ist. Mitigation: kleine Einheitentests pro Modul + Visualisierung von Anfang an.
