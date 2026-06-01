@@ -21,6 +21,15 @@ die richtige Aktion je Reiz zu wählen. Zwei-Areal-Mini-Gehirn: sensorische Eing
 motorisches Areal (Winner-take-all), Lernen über das Belohnungssignal. Nächste Stufe:
 verzögerte Belohnung (1D-Futtersuche).
 
+## Phase B: 1D-Futtersuche mit verzögerter Belohnung (R-STDP) — validiert
+    docker compose run --rm build ./build/cllm --phase B
+
+Der Agent spürt seine Position auf einer Strecke (Futter in der Mitte), bewegt sich
+links/rechts und bekommt die Belohnung erst am Futter. Über Eligibility-Traces verteilt
+R-STDP die verzögerte Belohnung zurück auf die Schritte, die hinführten. Mit Lernraten-
+Annealing stabil ~99% Erfolg, mittlere Schritte ~2.3 (Optimum ~2.0). Erster Schritt mit
+temporalem Credit-Assignment; nächste Stufe: variable Futterposition / 2D.
+
 ## Phase C: Selbstorganisation (synthetische Muster) — validiert
 Kein externer Datensatz nötig, Lauf in Sekunden.
 1. Lauf:     docker compose run --rm build ./build/cllm --phase C
