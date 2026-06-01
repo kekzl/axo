@@ -1,0 +1,22 @@
+services:
+  build:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    volumes:
+      - .:/workspace
+    working_dir: /workspace
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  viz:
+    image: python:3.12-slim
+    volumes:
+      - .:/workspace
+    working_dir: /workspace
+    command: bash -c "pip install -q -r viz/requirements.txt && bash"
