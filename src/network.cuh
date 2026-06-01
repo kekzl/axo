@@ -26,6 +26,11 @@ public:
     // Konkurrenz). Aufruf z.B. einmal pro Bild statt jeden Zeitschritt.
     void normalize();
 
+    // R-STDP-Modus: Plastizität fließt in Eligibility-Spuren statt direkt ins Gewicht.
+    void set_rstdp_mode(bool on, float elig_decay, float lr);
+    void clear_eligibility();
+    void apply_reward(float d);   // W += lr*d*elig (geclippt auf [0, w_max])
+
 private:
     void run_step(bool learn);
 
@@ -43,4 +48,9 @@ private:
     float* d_rates_ = nullptr;
     unsigned char* d_pre_ = nullptr;
     unsigned char* d_post_ = nullptr;
+
+    bool  rstdp_mode_ = false;
+    float elig_decay_ = 0.99f;
+    float lr_ = 0.01f;
+    float* d_elig_ = nullptr;
 };

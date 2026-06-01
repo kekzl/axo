@@ -38,5 +38,28 @@ int main() {
         CHECK_NEAR(W[3], 0.3, 1e-6);
     }
 
+    {
+        // R-STDP-Modus: Lernschritt ändert W NICHT direkt; apply_reward schon,
+        // und nur an aktiven (eligible) Synapsen.
+        NetParams np; np.n_pre = 4; np.n_post = 1; np.lif.v_thresh = 0.05f;
+        np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.0f; np.stdp.w_max = 1.0f;
+        Network net(np);
+        std::vector<float> W0 = {0.3f, 0.3f, 0.3f, 0.3f};
+        net.set_weights(W0);
+        net.set_rstdp_mode(true, /*elig_decay=*/0.99f, /*lr=*/0.5f);
+        net.clear_eligibility();
+        std::vector<unsigned char> pre = {1, 1, 0, 0};
+        for (int t = 0; t < 50; ++t) net.step_with_pre_spikes(pre, /*learn=*/true);
+        auto W1 = net.get_weights();
+        CHECK_NEAR(W1[0], 0.3, 1e-6);   // im R-STDP-Modus kein direktes W-Update
+        CHECK_NEAR(W1[1], 0.3, 1e-6);
+        net.apply_reward(+1.0f);
+        auto W2 = net.get_weights();
+        CHECK(W2[0] > 0.3);             // aktive Synapsen verstärkt
+        CHECK(W2[1] > 0.3);
+        CHECK_NEAR(W2[2], 0.3, 1e-6);   // nie aktiv -> keine Eligibility -> unverändert
+        CHECK_NEAR(W2[3], 0.3, 1e-6);
+    }
+
     REPORT();
 }

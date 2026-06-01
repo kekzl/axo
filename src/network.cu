@@ -8,6 +8,7 @@
 Network::Network(NetParams params) : p_(params) {
     const int npre = p_.n_pre, npost = p_.n_post;
     CUDA_CHECK(cudaMalloc(&d_W_, (size_t)npost * npre * sizeof(float)));
+    CUDA_CHECK(cudaMalloc(&d_elig_, (size_t)npost * npre * sizeof(float)));
     CUDA_CHECK(cudaMalloc(&d_v_, npost * sizeof(float)));
     CUDA_CHECK(cudaMalloc(&d_theta_, npost * sizeof(float)));
     CUDA_CHECK(cudaMalloc(&d_I_, npost * sizeof(float)));
@@ -16,6 +17,7 @@ Network::Network(NetParams params) : p_(params) {
     CUDA_CHECK(cudaMalloc(&d_rates_, npre * sizeof(float)));
     CUDA_CHECK(cudaMalloc(&d_pre_, npre));
     CUDA_CHECK(cudaMalloc(&d_post_, npost));
+    CUDA_CHECK(cudaMemset(d_elig_, 0, (size_t)npost * npre * sizeof(float)));
     CUDA_CHECK(cudaMemset(d_v_, 0, npost * sizeof(float)));
     CUDA_CHECK(cudaMemset(d_theta_, 0, npost * sizeof(float)));
     CUDA_CHECK(cudaMemset(d_post_, 0, npost));
@@ -24,7 +26,7 @@ Network::Network(NetParams params) : p_(params) {
 }
 
 Network::~Network() {
-    cudaFree(d_W_); cudaFree(d_v_); cudaFree(d_theta_); cudaFree(d_I_);
+    cudaFree(d_W_); cudaFree(d_elig_); cudaFree(d_v_); cudaFree(d_theta_); cudaFree(d_I_);
     cudaFree(d_post_trace_); cudaFree(d_pre_trace_); cudaFree(d_rates_);
     cudaFree(d_pre_); cudaFree(d_post_);
 }
@@ -57,10 +59,14 @@ void Network::run_step(bool learn) {
     // 4) Traces aktualisieren
     trace_update(d_pre_trace_, d_pre_, p_.n_pre, expf(-p_.lif.dt / p_.stdp.tau_pre));
     trace_update(d_post_trace_, d_post_, p_.n_post, expf(-p_.lif.dt / p_.stdp.tau_post));
-    // 5) STDP (nur wenn learn). Normalisierung erfolgt gröber (pro Bild) via normalize().
+    // 5) Plastizität: R-STDP (Eligibility) oder direktes STDP
     if (learn) {
-        stdp_update(d_W_, d_pre_, d_post_, d_pre_trace_, d_post_trace_,
-                    p_.n_post, p_.n_pre, p_.stdp);
+        if (rstdp_mode_)
+            rstdp_accumulate(d_elig_, d_pre_, d_post_, d_pre_trace_, d_post_trace_,
+                             p_.n_post, p_.n_pre, p_.stdp, elig_decay_);
+        else
+            stdp_update(d_W_, d_pre_, d_post_, d_pre_trace_, d_post_trace_,
+                        p_.n_post, p_.n_pre, p_.stdp);
     }
     CUDA_CHECK(cudaDeviceSynchronize());
     ++step_;
@@ -68,6 +74,19 @@ void Network::run_step(bool learn) {
 
 void Network::normalize() {
     normalize_weights(d_W_, p_.n_post, p_.n_pre, p_.w_norm);
+    CUDA_CHECK(cudaDeviceSynchronize());
+}
+
+void Network::set_rstdp_mode(bool on, float elig_decay, float lr) {
+    rstdp_mode_ = on; elig_decay_ = elig_decay; lr_ = lr;
+}
+
+void Network::clear_eligibility() {
+    CUDA_CHECK(cudaMemset(d_elig_, 0, (size_t)p_.n_post * p_.n_pre * sizeof(float)));
+}
+
+void Network::apply_reward(float d) {
+    reward_update(d_W_, d_elig_, p_.n_post, p_.n_pre, lr_, d, p_.stdp.w_max);
     CUDA_CHECK(cudaDeviceSynchronize());
 }
 
