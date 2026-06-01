@@ -10,3 +10,11 @@ SNN in C++23/CUDA, lernt unüberwacht via STDP. Läuft auf RTX 5090 (sm_120, CUD
 
 ## Visualisieren
     docker compose run --rm viz python viz/plot_raster.py
+
+## Phase 3: unüberwachtes MNIST-Lernen
+1. MNIST nach `data/` legen (train-images-idx3-ubyte, train-labels-idx1-ubyte).
+2. Training:    docker compose run --rm build ./build/cllm --phase 3
+3. Felder:      docker compose run --rm viz python viz/plot_receptive_fields.py weights_phase3.bin viz/out/receptive_fields.png
+4. Genauigkeit: docker compose run --rm build ./build/cllm --phase 3-eval
+
+Erwartung: erkennbare ziffernartige Rezeptive Felder + Klassifikationsgenauigkeit deutlich über Zufall.
