@@ -57,13 +57,18 @@ void Network::run_step(bool learn) {
     // 4) Traces aktualisieren
     trace_update(d_pre_trace_, d_pre_, p_.n_pre, expf(-p_.lif.dt / p_.stdp.tau_pre));
     trace_update(d_post_trace_, d_post_, p_.n_post, expf(-p_.lif.dt / p_.stdp.tau_post));
-    // 5) STDP (nur wenn learn)
+    // 5) STDP (nur wenn learn). Normalisierung erfolgt gröber (pro Bild) via normalize().
     if (learn) {
         stdp_update(d_W_, d_pre_, d_post_, d_pre_trace_, d_post_trace_,
                     p_.n_post, p_.n_pre, p_.stdp);
     }
     CUDA_CHECK(cudaDeviceSynchronize());
     ++step_;
+}
+
+void Network::normalize() {
+    normalize_weights(d_W_, p_.n_post, p_.n_pre, p_.w_norm);
+    CUDA_CHECK(cudaDeviceSynchronize());
 }
 
 void Network::step_with_pre_spikes(const std::vector<unsigned char>& pre, bool learn) {

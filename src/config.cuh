@@ -22,6 +22,7 @@ struct NetParams {
     int   n_pre   = 0;
     int   n_post  = 0;
     float w_inh   = 0.0f;      // laterale Hemmung (Phase 1: 0)
+    float w_norm  = 0.0f;      // Ziel-Summe der Eingangsgewichte pro Neuron (0 = aus)
     LifParams  lif{};
     StdpParams stdp{};
 };

@@ -17,3 +17,7 @@ void trace_update(float* trace, const unsigned char* spikes, int n, float decay)
 void stdp_update(float* W, const unsigned char* pre_spikes,
                  const unsigned char* post_spikes, const float* pre_trace,
                  const float* post_trace, int n_post, int n_pre, StdpParams p);
+
+// Gewichts-Normalisierung: skaliert die Eingangsgewichte jedes post-Neurons so,
+// dass ihre Summe = target ist (erzwingt synaptische Konkurrenz). target<=0 => no-op.
+void normalize_weights(float* W, int n_post, int n_pre, float target);

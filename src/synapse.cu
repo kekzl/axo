@@ -55,6 +55,23 @@ void stdp_update(float* W, const unsigned char* pre_spikes,
     CUDA_CHECK(cudaGetLastError());
 }
 
+__global__ void normalize_kernel(float* W, int n_post, int n_pre, float target) {
+    int j = blockIdx.x * blockDim.x + threadIdx.x;
+    if (j >= n_post) return;
+    float* row = W + (size_t)j * n_pre;
+    float s = 0.0f;
+    for (int i = 0; i < n_pre; ++i) s += row[i];
+    if (s <= 1e-12f) return;
+    float scale = target / s;
+    for (int i = 0; i < n_pre; ++i) row[i] *= scale;
+}
+
+void normalize_weights(float* W, int n_post, int n_pre, float target) {
+    if (target <= 0.0f) return;
+    normalize_kernel<<<grid(n_post), BLOCK>>>(W, n_post, n_pre, target);
+    CUDA_CHECK(cudaGetLastError());
+}
+
 __global__ void inhibition_kernel(float* I_post, const unsigned char* post,
                                   int n_post, float w_inh) {
     int j = blockIdx.x * blockDim.x + threadIdx.x;

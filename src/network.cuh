@@ -22,6 +22,10 @@ public:
 
     std::vector<unsigned char> post_spikes() const;     // letzter Schritt
 
+    // Normalisiert die Eingangsgewichte jedes Neurons auf w_norm (synaptische
+    // Konkurrenz). Aufruf z.B. einmal pro Bild statt jeden Zeitschritt.
+    void normalize();
+
 private:
     void run_step(bool learn);
 

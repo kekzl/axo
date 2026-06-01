@@ -44,17 +44,26 @@ static std::vector<float> image_to_rates(const MnistData& d, int idx, float max_
     return rates;
 }
 
+// Gemeinsame Phase-3-Netzparameter (Training und Eval müssen identisch sein).
+// w_norm hält die Summe der Eingangsgewichte pro Neuron konstant -> synaptische
+// Konkurrenz; starke Homöostase zwingt die Neuronen, verschiedene Ziffern abzudecken.
+static NetParams phase3_params(int px) {
+    NetParams np;
+    np.n_pre = px; np.n_post = 100;
+    np.w_inh = 0.6f;
+    np.w_norm = 0.2f * px;                                    // ~Summe der Initialgewichte
+    np.lif.v_thresh = 1.0f;
+    np.lif.theta_plus = 0.05f; np.lif.tau_theta = 1.0e6f;     // moderate Homöostase
+    np.stdp.a_plus = 0.004f; np.stdp.a_minus = 0.003f; np.stdp.w_max = 1.0f;
+    return np;
+}
+
 static int run_phase3() {
     MnistData mn = load_mnist("data/train-images-idx3-ubyte",
                               "data/train-labels-idx1-ubyte");
     const int px = mn.rows * mn.cols;       // 784
 
-    NetParams np;
-    np.n_pre = px; np.n_post = 100;
-    np.w_inh = 0.6f;
-    np.lif.v_thresh = 1.0f;
-    np.lif.theta_plus = 0.05f;  np.lif.tau_theta = 1.0e6f;   // Homöostase
-    np.stdp.a_plus = 0.004f; np.stdp.a_minus = 0.003f; np.stdp.w_max = 1.0f;
+    NetParams np = phase3_params(px);
     Network net(np);
 
     // Gewichte zufällig klein initialisieren (deterministisch genug: feste Formel)
@@ -65,13 +74,14 @@ static int run_phase3() {
 
     const int present_steps = 100;   // Schritte je Bild
     const int rest_steps    = 20;    // Ruhepause (alle Raten 0) zwischen Bildern
-    const int n_train       = 5000;  // Teilmenge; hochskalieren nach Bedarf
+    const int n_train       = 5000;  // schnelle Iteration; nach Tuning hochskalieren
     const float max_hz      = 80.0f;
     std::vector<float> zero(px, 0.0f);
 
     for (int s = 0; s < n_train; ++s) {
         auto rates = image_to_rates(mn, s, max_hz);
         for (int t = 0; t < present_steps; ++t) net.step_with_rates(rates, true);
+        net.normalize();                                     // Normalisierung pro Bild
         for (int t = 0; t < rest_steps; ++t)    net.step_with_rates(zero, false);
         if ((s + 1) % 500 == 0) std::printf("  trained %d/%d\n", s + 1, n_train);
     }
@@ -95,8 +105,8 @@ static int run_phase3_eval() {
     MnistData mn = load_mnist("data/train-images-idx3-ubyte",
                               "data/train-labels-idx1-ubyte");
     const int px = mn.rows * mn.cols;
-    NetParams np; np.n_pre = px; np.n_post = 100; np.w_inh = 0.6f;
-    np.lif.v_thresh = 1.0f; np.lif.theta_plus = 0.05f; np.lif.tau_theta = 1.0e6f;
+    NetParams np = phase3_params(px);
+    np.lif.theta_plus = 0.0f;   // kein Homöostase-Drift während des Readouts
     Network net(np);
     // gelernte Gewichte laden
     {
