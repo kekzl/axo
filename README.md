@@ -11,6 +11,18 @@ SNN in C++23/CUDA, lernt unüberwacht via STDP. Läuft auf RTX 5090 (sm_120, CUD
 ## Visualisieren
     docker compose run --rm viz bash -c "pip install -q -r viz/requirements.txt && python viz/plot_raster.py"
 
+## Phase E: drittes Areal — XOR braucht Tiefe (Kleinhirn-Modell) — validiert
+    docker compose run --rm build ./build/cllm --phase E
+    docker compose run --rm build ./build/cllm --phase E-diag   # beweist: Hidden-Code separierbar
+
+XOR ist mit einer Schicht beweisbar unlösbar. Lösung über das Marr-Albus-Kleinhirnmodell:
+ein **festes spärliches spikendes Hidden-Areal** (Körnerzell-artige Zufalls-Konjunktionen)
+expandiert die Eingabe nichtlinear, ein **überwachter Delta-Regel-Readout** (Purkinje-Zelle
+mit Kletterfaser-Lehrsignal — lokal, kein Backprop) lernt darauf. Derselbe Readout auf der
+Roh-Eingabe scheitert (2/4), auf dem Hidden-Code löst er XOR (**4/4**) — das isoliert den
+Nutzen der Tiefe. Hinweis: Reines lokales STDP/R-STDP bildet nur Einzelmerkmal-Detektoren
+und löst XOR NICHT (per `--phase E-diag` belegt); die Tiefe + ein Lehrsignal sind nötig.
+
 ## Phase A: Agent lernt aus Belohnung (R-STDP) — validiert
 Assoziative Wahl: 4 Reize, 4 Aktionen, sofortige Belohnung. Lauf in Sekunden.
     docker compose run --rm build ./build/cllm --phase A
