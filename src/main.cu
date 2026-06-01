@@ -1,8 +1,10 @@
 #include "network.cuh"
 #include "io.h"
 #include "mnist.h"
+#include <array>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <vector>
 #include <algorithm>
 
@@ -86,11 +88,83 @@ static int run_phase3_check() {
     return 0;
 }
 
+// Zählt für jedes post-Neuron die Spikes je Klasse über einen Datensatz und
+// ordnet jedem Neuron die Klasse mit den meisten Spikes zu. Danach klassifiziert
+// es Testbilder per Mehrheit der zugeordneten Neuronen.
+static int run_phase3_eval() {
+    MnistData mn = load_mnist("data/train-images-idx3-ubyte",
+                              "data/train-labels-idx1-ubyte");
+    const int px = mn.rows * mn.cols;
+    NetParams np; np.n_pre = px; np.n_post = 100; np.w_inh = 0.6f;
+    np.lif.v_thresh = 1.0f; np.lif.theta_plus = 0.05f; np.lif.tau_theta = 1.0e6f;
+    Network net(np);
+    // gelernte Gewichte laden
+    {
+        std::ifstream f("weights_phase3.bin", std::ios::binary);
+        int32_t hdr[2]; f.read(reinterpret_cast<char*>(hdr), sizeof(hdr));
+        std::vector<float> W((size_t)hdr[0]*hdr[1]);
+        f.read(reinterpret_cast<char*>(W.data()), W.size()*sizeof(float));
+        net.set_weights(W);
+    }
+
+    const int present_steps = 100; const float max_hz = 80.0f;
+    std::vector<float> zero(px, 0.0f);
+
+    // 1) Zuordnung lernen auf assign_n Beispielen (kein STDP -> learn=false)
+    const int assign_n = 2000;
+    std::vector<std::array<long,10>> spk_by_class(np.n_post);
+    for (auto& a : spk_by_class) a.fill(0);
+    for (int s = 0; s < assign_n; ++s) {
+        auto rates = image_to_rates(mn, s, max_hz);
+        std::vector<long> cnt(np.n_post, 0);
+        for (int t = 0; t < present_steps; ++t) {
+            net.step_with_rates(rates, false);
+            auto sp = net.post_spikes();
+            for (int j = 0; j < np.n_post; ++j) cnt[j] += sp[j];
+        }
+        for (int t = 0; t < 20; ++t) net.step_with_rates(zero, false);
+        int lbl = mn.labels[s];
+        for (int j = 0; j < np.n_post; ++j) spk_by_class[j][lbl] += cnt[j];
+    }
+    std::vector<int> assign(np.n_post, 0);
+    for (int j = 0; j < np.n_post; ++j) {
+        int best = 0; for (int c = 1; c < 10; ++c)
+            if (spk_by_class[j][c] > spk_by_class[j][best]) best = c;
+        assign[j] = best;
+    }
+
+    // 2) Genauigkeit auf test_n Beispielen (disjunkt)
+    const int test_n = 1000, off = 50000;
+    int correct = 0;
+    for (int s = 0; s < test_n; ++s) {
+        auto rates = image_to_rates(mn, off + s, max_hz);
+        std::vector<long> cnt(np.n_post, 0);
+        for (int t = 0; t < present_steps; ++t) {
+            net.step_with_rates(rates, false);
+            auto sp = net.post_spikes();
+            for (int j = 0; j < np.n_post; ++j) cnt[j] += sp[j];
+        }
+        for (int t = 0; t < 20; ++t) net.step_with_rates(zero, false);
+        std::array<long,10> votes{}; votes.fill(0);
+        for (int j = 0; j < np.n_post; ++j) votes[assign[j]] += cnt[j];
+        int pred = 0; for (int c = 1; c < 10; ++c) if (votes[c] > votes[pred]) pred = c;
+        if (pred == mn.labels[off + s]) ++correct;
+    }
+    double acc = 100.0 * correct / test_n;
+    std::printf("phase3 eval: accuracy = %.2f%% (%d/%d)\n", acc, correct, test_n);
+    return 0;
+}
+
 int main(int argc, char** argv) {
     // Sonderbehandlung für --phase 3-check
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "3-check") == 0) return run_phase3_check();
+
+    // Sonderbehandlung für --phase 3-eval
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "3-eval") == 0) return run_phase3_eval();
 
     int phase = 1;
     for (int a = 1; a < argc - 1; ++a)
