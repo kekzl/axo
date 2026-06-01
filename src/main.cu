@@ -3,6 +3,7 @@
 #include "mnist.h"
 #include "patterns.h"
 #include "selectivity.h"
+#include "track.h"
 #include <array>
 #include <cstdio>
 #include <cstring>
@@ -305,7 +306,90 @@ static int run_phaseA() {
     return 0;
 }
 
+// Startparameter für Phase B (werden im Tuning justiert).
+static NetParams phaseB_params(int n) {
+    NetParams np;
+    np.n_pre = n; np.n_post = 2;            // 2 Aktionen: links/rechts
+    np.w_inh = 0.6f;
+    np.w_norm = 0.2f * n;
+    np.lif.v_thresh = 0.15f;                // Bootstrap des Feuerns (wie Phase A/C)
+    np.lif.theta_plus = 0.0f;               // Homöostase aus
+    np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.015f; np.stdp.w_max = 1.0f;
+    return np;
+}
+
+static int run_phaseB() {
+    const int N = 64, L = 7, FOOD = 3, A = 2;
+    PatternSet ps = make_patterns(N, L);     // L disjunkte Positions-Muster
+    NetParams np = phaseB_params(N);
+    Network net(np);
+    net.set_rstdp_mode(true, /*elig_decay=*/0.98f, /*lr=*/0.02f);
+
+    std::vector<float> W((size_t)np.n_post * np.n_pre);
+    for (size_t kk = 0; kk < W.size(); ++kk)
+        W[kk] = 0.15f + 0.1f * float((kk * 1103515245u + 12345u) & 0xFFFF) / 65535.0f;
+    net.set_weights(W);
+    net.normalize();
+
+    const int present_steps = 40, max_steps = 2 * L, n_episodes = 6000;
+    const float on_hz = 150.0f, off_hz = 0.0f;
+    const int window = 200;
+    std::vector<float> zero(N, 0.0f);
+
+    unsigned long long order = 88172645463325252ull;
+    std::vector<int> recent_success, recent_steps;
+
+    for (int ep = 0; ep < n_episodes; ++ep) {
+        order = order * 6364136223846793005ull + 1442695040888963407ull;
+        int start = (int)((order >> 33) % (unsigned)L);
+        if (start == FOOD) start = (start + 1) % L;   // nicht auf dem Futter starten
+        Track tr = track_make(L, FOOD, start);
+
+        net.clear_eligibility();
+        bool done = false; float reward = 0.0f; int steps = 0;
+        while (!done && steps < max_steps) {
+            auto rates = pattern_to_rates(ps, tr.pos, on_hz, off_hz);
+            std::vector<long> cnt(A, 0);
+            for (int t = 0; t < present_steps; ++t) {
+                net.step_with_rates(rates, /*learn=*/true);   // Eligibility akkumuliert
+                auto sp = net.post_spikes();
+                for (int a = 0; a < A; ++a) cnt[a] += sp[a];
+            }
+            int action = (cnt[1] > cnt[0]) ? 1 : 0;           // bei Gleichstand links
+            track_step(tr, action, reward, done);
+            ++steps;
+        }
+        // Verzögerte Belohnung am Episodenende auf die gesamte akkumulierte Eligibility
+        net.apply_reward(done ? 1.0f : -1.0f);
+        net.normalize();
+
+        recent_success.push_back(done ? 1 : 0);
+        recent_steps.push_back(steps);
+        if ((int)recent_success.size() > window) {
+            recent_success.erase(recent_success.begin());
+            recent_steps.erase(recent_steps.begin());
+        }
+        if ((ep + 1) % 300 == 0) {
+            int s = 0; for (int v : recent_success) s += v;
+            long st = 0; for (int v : recent_steps) st += v;
+            std::printf("  ep %d: success(last %d) = %.1f%%, avg-steps = %.2f\n",
+                        ep + 1, (int)recent_success.size(),
+                        100.0 * s / recent_success.size(),
+                        (double)st / recent_steps.size());
+        }
+    }
+    int s = 0; for (int v : recent_success) s += v;
+    std::printf("phase B done: success(last %d) = %.1f%% (Optimum avg-steps ~2.0)\n",
+                (int)recent_success.size(), 100.0 * s / recent_success.size());
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    // Sonderbehandlung für --phase B
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "B") == 0) return run_phaseB();
+
     // Sonderbehandlung für --phase A
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
