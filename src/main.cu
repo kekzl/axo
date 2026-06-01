@@ -173,8 +173,8 @@ static NetParams phaseC_params(int n) {
     np.n_pre = n; np.n_post = 12;
     np.w_inh = 0.6f;
     np.w_norm = 0.2f * n;                                  // ~Summe der Initialgewichte
-    np.lif.v_thresh = 1.0f;
-    np.lif.theta_plus = 0.05f; np.lif.tau_theta = 1.0e5f;  // moderate Homöostase
+    np.lif.v_thresh = 0.15f;                               // niedrig -> Bootstrap des Feuerns
+    np.lif.theta_plus = 0.0f; np.lif.tau_theta = 1.0e5f;   // Homöostase erstmal aus
     np.stdp.a_plus = 0.004f; np.stdp.a_minus = 0.003f; np.stdp.w_max = 1.0f;
     return np;
 }
@@ -192,7 +192,7 @@ static int run_phaseC() {
     net.set_weights(W);
 
     const int present_steps = 50, rest_steps = 10, n_present = 2000;
-    const float on_hz = 60.0f, off_hz = 0.0f;
+    const float on_hz = 150.0f, off_hz = 0.0f;
     std::vector<float> zero(N, 0.0f);
 
     // Training: zufällige Musterreihenfolge (deterministischer LCG, kein RNG-Builtin)
