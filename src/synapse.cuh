@@ -1,0 +1,19 @@
+#pragma once
+#include "config.cuh"
+
+// I_post[j] = sum_i W[j*n_pre + i] * pre_spikes[i]
+void synapse_current(const float* W, const unsigned char* pre_spikes,
+                     float* I_post, int n_post, int n_pre);
+
+// Laterale Hemmung: zieht w_inh * (Anzahl anderer feuernder post-Neuronen) von I_post ab.
+void lateral_inhibition(float* I_post, const unsigned char* post_spikes,
+                        int n_post, float w_inh);
+
+// Trace-Update: trace = trace*decay + spike. decay = exp(-dt/tau).
+void trace_update(float* trace, const unsigned char* spikes, int n, float decay);
+
+// STDP: dw = a_plus*pre_trace (bei post-Spike) - a_minus*post_trace (bei pre-Spike),
+// W geclippt auf [0, w_max].
+void stdp_update(float* W, const unsigned char* pre_spikes,
+                 const unsigned char* post_spikes, const float* pre_trace,
+                 const float* post_trace, int n_post, int n_pre, StdpParams p);
