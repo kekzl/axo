@@ -55,5 +55,22 @@ int main() {
         CHECK_NEAR(v2, p2.v_reset, 1e-6);  // reset
     }
 
+    {
+        // theta_plus>0: nach einem Spike steigt theta, Schwelle effektiv höher.
+        LifParams p3; p3.theta_plus = 0.1f; p3.tau_theta = 1e9f; // quasi kein Abkling
+        float v = 2.0f, th = 0.0f, I = 0.0f; unsigned char s = 0;
+        float *dv,*dth,*dI; unsigned char *ds;
+        CUDA_CHECK(cudaMalloc(&dv,4)); CUDA_CHECK(cudaMalloc(&dth,4));
+        CUDA_CHECK(cudaMalloc(&dI,4)); CUDA_CHECK(cudaMalloc(&ds,1));
+        CUDA_CHECK(cudaMemcpy(dv,&v,4,cudaMemcpyHostToDevice));
+        CUDA_CHECK(cudaMemcpy(dth,&th,4,cudaMemcpyHostToDevice));
+        CUDA_CHECK(cudaMemcpy(dI,&I,4,cudaMemcpyHostToDevice));
+        lif_update(dv,dth,dI,ds,1,p3); CUDA_CHECK(cudaDeviceSynchronize());
+        CUDA_CHECK(cudaMemcpy(&s,ds,1,cudaMemcpyDeviceToHost));
+        CUDA_CHECK(cudaMemcpy(&th,dth,4,cudaMemcpyDeviceToHost));
+        CHECK(s == 1);             // v=2 > thresh -> Spike
+        CHECK(th > 0.099f);        // theta um ~theta_plus gestiegen
+    }
+
     REPORT();
 }
