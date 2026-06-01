@@ -1,6 +1,8 @@
 #include "network.cuh"
 #include "io.h"
 #include "mnist.h"
+#include "patterns.h"
+#include "selectivity.h"
 #include <array>
 #include <cstdio>
 #include <cstring>
@@ -165,7 +167,83 @@ static int run_phase3_eval() {
     return 0;
 }
 
+// Startparameter für Phase C (werden im Tuning justiert).
+static NetParams phaseC_params(int n) {
+    NetParams np;
+    np.n_pre = n; np.n_post = 12;
+    np.w_inh = 0.6f;
+    np.w_norm = 0.2f * n;                                  // ~Summe der Initialgewichte
+    np.lif.v_thresh = 1.0f;
+    np.lif.theta_plus = 0.05f; np.lif.tau_theta = 1.0e5f;  // moderate Homöostase
+    np.stdp.a_plus = 0.004f; np.stdp.a_minus = 0.003f; np.stdp.w_max = 1.0f;
+    return np;
+}
+
+static int run_phaseC() {
+    const int N = 64, K = 6;
+    PatternSet ps = make_patterns(N, K);
+    NetParams np = phaseC_params(N);
+    Network net(np);
+
+    // kleine zufällige Initialgewichte (deterministisch)
+    std::vector<float> W((size_t)np.n_post * np.n_pre);
+    for (size_t kk = 0; kk < W.size(); ++kk)
+        W[kk] = 0.1f + 0.2f * float((kk * 1103515245u + 12345u) & 0xFFFF) / 65535.0f;
+    net.set_weights(W);
+
+    const int present_steps = 50, rest_steps = 10, n_present = 2000;
+    const float on_hz = 60.0f, off_hz = 0.0f;
+    std::vector<float> zero(N, 0.0f);
+
+    // Training: zufällige Musterreihenfolge (deterministischer LCG, kein RNG-Builtin)
+    unsigned long long order = 88172645463325252ull;
+    for (int s = 0; s < n_present; ++s) {
+        order = order * 6364136223846793005ull + 1442695040888963407ull;
+        int m = (int)((order >> 33) % (unsigned)K);
+        auto rates = pattern_to_rates(ps, m, on_hz, off_hz);
+        for (int t = 0; t < present_steps; ++t) net.step_with_rates(rates, true);
+        net.normalize();
+        for (int t = 0; t < rest_steps; ++t) net.step_with_rates(zero, false);
+    }
+
+    // Analyse: Antwortmatrix responses[M*K] (kein Lernen)
+    const int analysis_steps = 80;
+    std::vector<long> responses((size_t)np.n_post * K, 0);
+    for (int k = 0; k < K; ++k) {
+        auto rates = pattern_to_rates(ps, k, on_hz, off_hz);
+        std::vector<long> cnt(np.n_post, 0);
+        for (int t = 0; t < analysis_steps; ++t) {
+            net.step_with_rates(rates, false);
+            auto sp = net.post_spikes();
+            for (int j = 0; j < np.n_post; ++j) cnt[j] += sp[j];
+        }
+        for (int t = 0; t < rest_steps; ++t) net.step_with_rates(zero, false);
+        for (int j = 0; j < np.n_post; ++j) responses[(size_t)j * K + k] = cnt[j];
+    }
+
+    // Report
+    std::printf("Antwortmatrix (Neuron x Muster), Spikes:\n");
+    for (int j = 0; j < np.n_post; ++j) {
+        std::printf("  N%2d:", j);
+        for (int k = 0; k < K; ++k) std::printf(" %4ld", responses[(size_t)j * K + k]);
+        std::printf("\n");
+    }
+    SelectivityReport r = analyze_selectivity(responses, np.n_post, K);
+    std::printf("patterns_covered = %d/%d, mean_selectivity = %.3f\n",
+                r.patterns_covered, K, r.mean_selectivity);
+
+    // Matrix als float dumpen (für optionale Heatmap)
+    std::vector<float> rf(responses.begin(), responses.end());
+    write_weights("selectivity_phaseC.bin", rf, np.n_post, K);
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    // Sonderbehandlung für --phase C
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "C") == 0) return run_phaseC();
+
     // Sonderbehandlung für --phase 3-check
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
