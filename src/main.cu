@@ -15,6 +15,7 @@
 #include <string>
 #include <thread>
 #include <chrono>
+#include <csignal>
 
 static int run_phase1() {
     NetParams np;
@@ -2816,6 +2817,10 @@ static int run_phaseX(){
 }
 
 // ===== --watch: dem lebenden Wesen in Echtzeit zuschauen ===================
+// PID-1-im-Container ignoriert SIGINT ohne eigenen Handler -> Ctrl+C wuerde verworfen. Daher
+// fangen wir SIGINT ab und beenden die Schleife sauber.
+static volatile std::sig_atomic_t g_stop = 0;
+static void w_on_sigint(int){ g_stop = 1; }
 static void w_render(const World& w, int step, long meals, const char* status){
     std::printf("\033[2J\033[H");
     std::printf("   cllm — das lebende Wesen      Schritt %3d   Mahlzeiten %ld\n\n", step, meals);
@@ -2855,10 +2860,11 @@ static int run_watch(){
             std::printf("."); std::fflush(stdout); }
         std::printf("  fertig!\n");
     }
+    std::signal(SIGINT, w_on_sigint); std::signal(SIGTERM, w_on_sigint);
     std::printf("\n=== Es lebt! (Strg-C zum Beenden) ===\n"); std::fflush(stdout);
     std::this_thread::sleep_for(std::chrono::milliseconds(900));
     long meals=0; int since=0;
-    for(int step=0; step<400; ++step){
+    for(int step=0; !g_stop; ++step){
         auto xin=axis_marginal(w.fx-w.px,w.W-1,RW,on_hz);
         auto yin=axis_marginal(w.fy-w.py,w.H-1,RH,on_hz);
         std::vector<long> cnt(A,0);
@@ -2874,7 +2880,7 @@ static int run_watch(){
         if(ate || ++since>food_timeout){ if(ate)++meals;
             do{ w.fx=j_rng(rng,W); w.fy=j_rng(rng,H); }while(w.fx==w.px&&w.fy==w.py); since=0; }
     }
-    std::printf("\n   Gelebt: %ld Mahlzeiten in 400 Schritten.\n", meals);
+    std::printf("\n   Tschuess! Gelebt: %ld Mahlzeiten.\n", meals);
     return 0;
 }
 
