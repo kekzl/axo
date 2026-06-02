@@ -2752,6 +2752,61 @@ static int run_phaseT(){
     return 0;
 }
 
+// ===== Phase X: ZEITLICHE ERWARTUNG / ANTIZIPATION =========================
+// Ein Hinweis (A/B) beim Erscheinen des Futters sagt dessen WERT voraus (A=nahrhaft, B=giftig). Das
+// Futter ist erst nach einem Weg erreichbar -> der Hinweis liegt in der VERGANGENHEIT, die
+// Entscheidung in der GEGENWART; die Erscheinung bei Ankunft ist NICHT wertvorhersagend. Nur ein
+// Agent, der den Hinweis ueber die Zeit HAELT (Arbeitsgedaechtnis-Latch), entscheidet antizipativ
+// richtig. Cue-Symbol via Template-Readout (heute). Ablation: gedaechtnislos (sieht nur Gegenwart).
+static int run_phaseX(){
+    const int B=8, Kc=2, R=Kc*B, S=8, window=20; const float on_hz=150.0f;
+    std::printf("=== Phase X: ZEITLICHE ERWARTUNG (Antizipation) ===\n");
+    std::printf("Hinweis (Vergangenheit) sagt den Futterwert voraus; Erscheinung (Gegenwart) nicht.\n");
+    std::printf("Metrik: M1 Erwartungs-Agent hoch, M2 gedaechtnislos ~ Zufall (Gedaechtnis noetig).\n\n");
+
+    // Hinweis-Symbol-Areal unueberwacht (Spiking-STDP), Auslesen via Template-Match.
+    Network cue(s_grp_params(R,S)); cue.set_weights(init_weights(S,R,0.1f,0.2f)); cue.normalize();
+    std::vector<float> zR(R,0.0f); unsigned long long rng=0xC0Eull;
+    for(int t=0;t<12000;++t){ int s=(int)(s_rnd(rng)>0.5); auto in=s_sym_input(s,Kc,B,on_hz,rng);
+        for(int w=0;w<window;++w) cue.step_with_rates(in,true); cue.normalize();
+        for(int w=0;w<3;++w) cue.step_with_rates(zR,false); }
+    auto Wc = cue.get_weights();
+
+    std::vector<std::vector<long>> sc(S,std::vector<long>(Kc,0)); unsigned long long er=0xE7A1ull;
+    for(int t=0;t<600;++t){ int s=(int)(s_rnd(er)>0.5); auto in=s_sym_input(s,Kc,B,on_hz,er);
+        sc[s_gwin_w(Wc,S,R,in)][s]++; }
+    double cpur=0; for(int j=0;j<S;++j){ long m=0; for(int c=0;c<Kc;++c) m=std::max(m,sc[j][c]); cpur+=m; }
+    cpur/=600.0; std::printf("Hinweis-Symbol-Reinheit=%.2f\n", cpur);
+
+    // mode 0 = Erwartung (haelt den vergangenen Hinweis), 1 = gedaechtnislos (nur gegenwaertige Erscheinung)
+    auto run=[&](int mode,int ntr,int nev,unsigned long long seed)->double{
+        LinReadout val(2,S); unsigned long long r=seed;
+        auto trial=[&](unsigned long long& rr,int& value)->std::vector<float>{
+            int cuet=(int)(s_rnd(rr)>0.5), appt=(int)(s_rnd(rr)>0.5);  // Hinweis und Erscheinung unabhaengig
+            value = cuet;                                             // nur der Hinweis sagt den Wert voraus
+            int use = (mode==0)? cuet : appt;
+            int tok = s_gwin_w(Wc,S,R,s_sym_input(use,Kc,B,on_hz,rr));
+            std::vector<float> oneh((size_t)S,0.0f); oneh[tok]=1.0f; return oneh; };
+        for(int t=0;t<ntr;++t){ int v; auto in=trial(r,v); val.train(in,v,0.1f); }
+        r=seed^0xD0Dull; long ok=0;
+        for(int t=0;t<nev;++t){ int v; auto in=trial(r,v); if(val.predict(in)==v)++ok; }
+        return (double)ok/nev; };
+    double mem=run(0,4000,800,0xA1ull), nomem=run(1,4000,800,0xA1ull);
+    std::printf("Korrektrate  Erwartung(haelt Hinweis)=%.2f  gedaechtnislos(nur Gegenwart)=%.2f\n\n",
+                mem, nomem);
+
+    bool pass = (cpur>=0.90 && mem>=0.85 && nomem<=0.65);
+    if(pass)
+        std::printf(">>> BESTANDEN: zeitliche Erwartung. Der Erwartungs-Agent entscheidet antizipativ\n"
+                    "    richtig (%.2f), indem er den VERGANGENEN Hinweis haelt; gedaechtnislos bleibt bei\n"
+                    "    Zufall (%.2f), weil die Gegenwart nicht vorhersagt. Das Wesen handelt aus Vorhersage.\n",
+                    mem, nomem);
+    else
+        std::printf(">>> NICHT bestanden (Reinheit %.2f, Erwartung %.2f, gedaechtnislos %.2f). Ehrlich.\n",
+                    cpur, mem, nomem);
+    return 0;
+}
+
 // ===== --watch: dem lebenden Wesen in Echtzeit zuschauen ===================
 static void w_render(const World& w, int step, long meals, const char* status){
     std::printf("\033[2J\033[H");
@@ -2809,6 +2864,10 @@ int main(int argc, char** argv) {
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "T") == 0) return run_phaseT();
+    // Sonderbehandlung für --phase X (zeitliche Erwartung / Antizipation)
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "X") == 0) return run_phaseX();
     // Sonderbehandlung für --phase S (geerdete Symbole, Stufe 3)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&

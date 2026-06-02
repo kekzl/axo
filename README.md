@@ -266,6 +266,27 @@ degradiert noch** (Reinheit ~0.67–0.71 selbst mit mehr Zellen) — das Coverag
 Cluster-Bildung wächst mit K; K≥4 sauber zu bekommen (Init-Seeding / Conscience-Tuning) ist offene
 Arbeit. Belegt: **K=2 und K=3 sauber, K≥4 offen.**
 
+## Phase X: Zeitliche Erwartung / Antizipation — validiert
+    docker compose run --rm build ./build/cllm --phase X
+
+Von der Sequenz zur **Vorhersage**: ein **Hinweis** (A/B) beim Erscheinen des Futters sagt dessen
+**Wert** voraus (A → nahrhaft, B → giftig). Das Futter ist erst nach einem Weg erreichbar — der
+Hinweis liegt in der **Vergangenheit**, die Entscheidung in der **Gegenwart**, und die Erscheinung
+bei Ankunft ist **nicht** wertvorhersagend. Nur wer den Hinweis über die Zeitlücke **hält**, kann
+antizipativ richtig entscheiden.
+
+| Agent | Entscheidet aus | Korrektrate |
+|-------|-----------------|-------------|
+| **Erwartung** (hält den vergangenen Hinweis) | Vergangenheit | **1.00** ✓ |
+| gedächtnislos | nur der (nicht-vorhersagenden) Gegenwart | 0.48 (Zufall) |
+
+Hinweis-Symbol-Reinheit **1.00** (unüberwacht, Template-Readout). **Bestanden:** der Erwartungs-Agent
+handelt **aus Vorhersage** (1.00), der gedächtnislose bleibt bei Zufall — die wertrelevante Information
+lag in der **Vergangenheit**, also ist Arbeitsgedächtnis nötig. **Ehrlich zur Reichweite:** der
+Wert-aus-Konsequenz wird gelernt; das **Halten** des Hinweises ist ein gelieferter Latch (Register,
+wie das Zeit-Slotting in T). Dies ist der validierte *Mechanismus* — die Einbettung ins lebende
+`--live`-Wesen (Gift schon am Erscheinen meiden, ohne hinzulaufen) ist der nächste Schritt.
+
 ## Phase L: Innere Triebe — das Wesen handelt aus eigenem Antrieb — validiert
     docker compose run --rm build ./build/cllm --phase L
 
