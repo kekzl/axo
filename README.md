@@ -158,20 +158,23 @@ Es vereint alles Bisherige:
 - **lebt durchgehend** (Persistenz, Stufe 0) — kein Reset, eine fortlaufende Biografie (Alter,
   Mahlzeiten, Lebensphasen),
 - **sieht mit selbst-gelernten Augen** (Stufe 1): bei der **Geburt** öffnet es „zum ersten Mal
-  die Augen" — eine kritische Periode, in der sich die zwei Sehkarten per STDP entwickeln,
-- **handelt** auf dieser Sicht und wird über sein Leben besser (R-STDP).
+  die Augen" — zwei kritische Perioden entwickeln erst das Sehen, dann die Jagd-Fertigkeit,
+- **handelt** auf dieser Sicht und wird über sein Leben besser (R-STDP),
+- **lebt aus eigenem Hunger** (Stufe 1, Triebe): ein Energiehaushalt treibt es an — es jagt wenn
+  hungrig, ruht wenn satt; die Energie ist Teil seiner Biografie und persistiert mit.
 
-Beleg (drei getrennte Prozess-Neustarts) — das **Erwachen-Können** (frisch gemessen, ohne zu
-lernen) wächst, weil Sicht *und* Motor *und* Biografie persistieren:
+Beleg (vier getrennte Prozess-Neustarts): das Wesen **erwacht im Zustand, in dem es einschlief**,
+und lebt aus Hunger — es frisst v.a. wenn hungrig und hält seine Energie in einer gesunden Mitte:
 
-| Leben | beim Erwachen (Futter/3000) |
-|-------|-----------------------------|
-| 1 (Geburt) | **2** — Neugeborenes, ~Zufall |
-| 2 (Neustart) | **97** |
-| 3 (Neustart) | **230** · Gesamtalter 18 000 |
+| Leben | erwacht mit | gefressen (hungrig/satt) | schläft mit |
+|-------|-------------|--------------------------|-------------|
+| 1 (Geburt) | voll | 117 (110 / 7) | 50 (satt) |
+| 2 | 50 (satt) | 150 (127 / 23) | 38 (hungrig) |
+| 3 | 38 (hungrig) | 151 (128 / 23) | 57 (satt) |
+| 4 | 57 (satt) | 171 (122 / 49) | 41 (hungrig) |
 
-Ein Wesen, das **lebt, sieht und sich erinnert** — alles aus eigener Erfahrung, rein lokal
-gelernt. Das Fundament, an das die nächsten Entwicklungsstufen andocken (siehe `ROADMAP.md`).
+Ein Wesen, das **lebt, sieht, sich erinnert und aus eigenem Antrieb handelt** — alles aus eigener
+Erfahrung, rein lokal gelernt. Das Fundament, an das die nächsten Stufen andocken (`ROADMAP.md`).
 
 ## Phase L: Innere Triebe — das Wesen handelt aus eigenem Antrieb — validiert
     docker compose run --rm build ./build/cllm --phase L
