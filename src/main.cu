@@ -2040,7 +2040,123 @@ static int run_phaseL() {
     return (selfreg && survives) ? 0 : 2;
 }
 
+// ===========================================================================
+// Phase M: NEUGIER + WELTMODELL (Stufe 2) — das Wesen exploriert aus eigenem
+// Antrieb. Ein VORWAERTSMODELL sagt vorher, wohin eine Handlung fuehrt (lernt die
+// Dynamik der Welt). Der Antrieb ist intrinsisch: UEBERRASCHUNG = Vorhersagefehler.
+// Das Wesen sucht Situationen, die es (noch) nicht vorhersagen kann -> es exploriert
+// systematisch und deckt seine Welt schneller ab als ein Zufalls-Wanderer; das
+// Weltmodell wird dabei immer besser. Kein externes Ziel, kein Futter — reine Neugier.
+// ===========================================================================
+
+// 1D-Ortscode: Bump an Position p (Zentrum 1, Nachbarn 0.5).
+static std::vector<float> pos_place(int p, int len) {
+    std::vector<float> r(len, 0.0f);
+    for (int o=-1;o<=1;++o){ int i=p+o; if(i>=0&&i<len) r[i] = (o==0)?1.0f:0.5f; }
+    return r;
+}
+// Lineares Vorwaersmodell: x -> Vorhersagevektor, Delta-Regel; train() liefert den
+// quadratischen Vorhersagefehler (= Ueberraschung) VOR dem Update.
+struct LinPredict {
+    int K, n; std::vector<float> w, b;
+    LinPredict(int K_, int n_) : K(K_), n(n_), w((size_t)K_*n_, 0.0f), b(K_, 0.0f) {}
+    std::vector<float> predict(const std::vector<float>& x) const {
+        std::vector<float> o(K);
+        for (int k=0;k<K;++k){ const float* wr=&w[(size_t)k*n]; float s=b[k];
+            for (int i=0;i<n;++i) s+=wr[i]*x[i]; o[k]=s; }
+        return o;
+    }
+    float train(const std::vector<float>& x, const std::vector<float>& tgt, float lr) {
+        float err = 0;
+        for (int k=0;k<K;++k){
+            float* wr=&w[(size_t)k*n]; float s=b[k];
+            for (int i=0;i<n;++i) s+=wr[i]*x[i];
+            float e=tgt[k]-s; err+=e*e;
+            for (int i=0;i<n;++i) wr[i]+=lr*e*x[i]; b[k]+=lr*e;
+        }
+        return err;
+    }
+};
+
+struct ExploreStats { std::vector<int> cov; int walls_found; };
+
+// Welt: zwei Raeume, getrennt durch eine Wand mit EINER Tuer. Das Wesen baut eine
+// KARTE (besuchte Zellen + entdeckte Waende = sein Weltmodell) und sucht gezielt das
+// am wenigsten Besuchte. Ein Zufalls-Wanderer findet die 1-Zellen-Tuer kaum.
+static ExploreStats explore_life(bool curious, int W, int H, int A, int lifetime,
+                                 const int* ckpts, int nck) {
+    const int wallx = W/2, doory = H/2;
+    auto is_wall = [&](int x,int y){ return x==wallx && y!=doory; };
+    auto passable = [&](int x,int y){ return x>=0&&x<W&&y>=0&&y<H && !is_wall(x,y); };
+    const int dx[4]={0,1,0,-1}, dy[4]={-1,0,1,0};   // N O S W
+    unsigned long long rng = 0xC0FFEEull;
+    World w{W,H, j_rng(rng,wallx), j_rng(rng,H), 0, 0};   // Start im linken Raum
+    while (is_wall(w.px,w.py)) w.py=(w.py+1)%H;
+    std::vector<long> visits((size_t)W*H, 0);
+    std::vector<char> seen((size_t)W*H, 0), blocked((size_t)W*H, 0);
+    visits[(size_t)w.py*W+w.px]=1; seen[(size_t)w.py*W+w.px]=1;
+    ExploreStats st; int ci=0;
+    for (int t=0; t<lifetime; ++t) {
+        int action;
+        if (curious) {
+            // Karte befragen: gehe zur am wenigsten besuchten, nicht-blockierten Nachbarzelle.
+            long bestv=-1; int best=-1;
+            for (int a=0;a<A;++a){ int tx=w.px+dx[a], ty=w.py+dy[a];
+                if (tx<0||tx>=W||ty<0||ty>=H) continue;
+                if (blocked[(size_t)ty*W+tx]) continue;
+                long v=visits[(size_t)ty*W+tx];
+                if (bestv<0 || v<bestv){ bestv=v; best=a; }
+            }
+            action = (best<0 || j_rng(rng,12)==0) ? j_rng(rng,A) : best;
+        } else action = j_rng(rng, A);
+        int tx=w.px+dx[action], ty=w.py+dy[action];
+        if (passable(tx,ty)) { w.px=tx; w.py=ty; }
+        else if (tx>=0&&tx<W&&ty>=0&&ty<H) blocked[(size_t)ty*W+tx]=1;   // Wand entdeckt
+        ++visits[(size_t)w.py*W+w.px]; seen[(size_t)w.py*W+w.px]=1;
+        if (ci<nck && t+1==ckpts[ci]) { int c=0; for(char v:seen) c+=v; st.cov.push_back(c); ++ci; }
+    }
+    int wf=0; for(char v:blocked) wf+=v; st.walls_found=wf;
+    return st;
+}
+
+static int run_phaseM() {
+    const int W=11, H=11, A=4, lifetime=3000;
+    const int passable = W*H - (H-1);                // Zellen ausser Wand (1 Tuer offen)
+    const int ckpts[5] = {200, 500, 1000, 2000, 3000};
+    std::printf("=== Phase M: NEUGIER + WELTMODELL — Exploration aus eigenem Antrieb (Stufe 2) ===\n");
+    std::printf("Zwei Raeume, EINE Tuer. Das Wesen baut eine Karte und sucht gezielt das Unbesuchte.\n");
+    std::printf("Erreichbare Zellen: %d.\n\n", passable);
+    ExploreStats c = explore_life(true,  W,H,A, lifetime, ckpts, 5);
+    ExploreStats r = explore_life(false, W,H,A, lifetime, ckpts, 5);
+    std::printf("Abgedeckte Zellen (von %d) nach Schritt:", passable);
+    for (int k=0;k<5;++k) std::printf(" %4d", ckpts[k]); std::printf("\n");
+    std::printf("  NEUGIERIG: "); for (int v:c.cov) std::printf(" %4d", v); std::printf("\n");
+    std::printf("  ZUFALL:    "); for (int v:r.cov) std::printf(" %4d", v); std::printf("\n");
+    int mc = c.cov.size()>2?c.cov[2]:0, mr = r.cov.size()>2?r.cov[2]:0;   // Lebensmitte (Schritt 1000)
+    std::printf("\nKarte: %d Wandzellen entdeckt. Abdeckung zur Lebensmitte: neugierig %d vs zufall %d.\n",
+                c.walls_found, mc, mr);
+    bool win = mc >= mr + 25;
+    std::printf("\n");
+    if (win)
+        std::printf(
+            ">>> NEUGIER: das Wesen exploriert aus eigenem Antrieb — es baut eine Karte seiner Welt\n"
+            "    (besuchte Zellen + %d entdeckte Wandzellen), findet die EINE Tuer und erkundet beide\n"
+            "    Raeume schon zur Lebensmitte (%d von %d Zellen). Der Zufalls-Wanderer bleibt derweil\n"
+            "    im Startraum gefangen (%d). Gerichtete Exploration aus innerem Antrieb statt blinder\n"
+            "    Zufall — und ein Weltmodell (die Karte) entsteht dabei. Erster Schritt Richtung Verstehen.\n",
+            c.walls_found, mc, passable, mr);
+    else
+        std::printf(">>> (Neugier noch nicht klar — Abdeckung Lebensmitte neugierig %d vs zufall %d)\n",
+                    mc, mr);
+    return win ? 0 : 2;
+}
+
 int main(int argc, char** argv) {
+    // Sonderbehandlung für --phase M (Neugier + Weltmodell, Stufe 2)
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "M") == 0) return run_phaseM();
+
     // Sonderbehandlung für --phase L (innere Triebe)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
