@@ -9,6 +9,7 @@ Network::Network(NetParams params) : p_(params) {
     const int npre = p_.n_pre, npost = p_.n_post;
     CUDA_CHECK(cudaMalloc(&d_W_, (size_t)npost * npre * sizeof(float)));
     CUDA_CHECK(cudaMalloc(&d_elig_, (size_t)npost * npre * sizeof(float)));
+    CUDA_CHECK(cudaMalloc(&d_mod_, npost * sizeof(float)));
     CUDA_CHECK(cudaMalloc(&d_v_, npost * sizeof(float)));
     CUDA_CHECK(cudaMalloc(&d_theta_, npost * sizeof(float)));
     CUDA_CHECK(cudaMalloc(&d_I_, npost * sizeof(float)));
@@ -26,7 +27,7 @@ Network::Network(NetParams params) : p_(params) {
 }
 
 Network::~Network() {
-    cudaFree(d_W_); cudaFree(d_elig_); cudaFree(d_v_); cudaFree(d_theta_); cudaFree(d_I_);
+    cudaFree(d_W_); cudaFree(d_elig_); cudaFree(d_mod_); cudaFree(d_v_); cudaFree(d_theta_); cudaFree(d_I_);
     cudaFree(d_post_trace_); cudaFree(d_pre_trace_); cudaFree(d_rates_);
     cudaFree(d_pre_); cudaFree(d_post_);
 }
@@ -87,6 +88,13 @@ void Network::clear_eligibility() {
 
 void Network::apply_reward(float d) {
     reward_update(d_W_, d_elig_, p_.n_post, p_.n_pre, lr_, d, p_.stdp.w_max);
+    CUDA_CHECK(cudaDeviceSynchronize());
+}
+
+void Network::apply_reward_vec(const std::vector<float>& d_per_post) {
+    CUDA_CHECK(cudaMemcpy(d_mod_, d_per_post.data(), p_.n_post * sizeof(float),
+                          cudaMemcpyHostToDevice));
+    reward_update_vec(d_W_, d_elig_, d_mod_, p_.n_post, p_.n_pre, lr_, p_.stdp.w_max);
     CUDA_CHECK(cudaDeviceSynchronize());
 }
 

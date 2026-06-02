@@ -29,7 +29,7 @@ target_link_libraries(cllm_core PUBLIC CUDA::curand)
 add_executable(cllm src/main.cu)
 target_link_libraries(cllm PRIVATE cllm_core)
 
-foreach(t test_neuron test_encoder test_synapse test_network test_patterns test_selectivity test_rstdp test_track)
+foreach(t test_neuron test_encoder test_synapse test_network test_patterns test_selectivity test_rstdp test_track test_fa)
     add_executable(${t} tests/${t}.cu)
     target_link_libraries(${t} PRIVATE cllm_core)
     target_include_directories(${t} PRIVATE tests src)

@@ -32,3 +32,10 @@ void rstdp_accumulate(float* elig, const unsigned char* pre_spikes,
 // Reward-gated Update: W = clip(W + lr*d*elig, 0, w_max).
 void reward_update(float* W, const float* elig, int n_post, int n_pre,
                    float lr, float d, float w_max);
+
+// Pro-Post-Neuron modulierter Update: W[j,i] = clip(W[j,i] + lr*d[j]*elig[j,i]).
+// Verallgemeinert reward_update auf einen Modulator-VEKTOR (ein Wert je post-Neuron)
+// statt eines globalen Skalars. Damit lässt sich Feedback-Alignment als Drei-Faktor-
+// Regel umsetzen: jede Hidden-Schicht bekommt ihr eigenes (projiziertes) Fehlersignal.
+void reward_update_vec(float* W, const float* elig, const float* d_per_post,
+                       int n_post, int n_pre, float lr, float w_max);

@@ -128,3 +128,20 @@ void reward_update(float* W, const float* elig, int n_post, int n_pre,
     reward_kernel<<<grid(total), BLOCK>>>(W, elig, n_post, n_pre, lr, d, w_max);
     CUDA_CHECK(cudaGetLastError());
 }
+
+__global__ void reward_vec_kernel(float* W, const float* elig, const float* d,
+                                  int n_post, int n_pre, float lr, float w_max) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= n_post * n_pre) return;
+    int j = idx / n_pre;   // post -> wählt den Modulator d[j]
+    float w = W[idx] + lr * d[j] * elig[idx];
+    W[idx] = fminf(fmaxf(w, 0.0f), w_max);
+}
+
+void reward_update_vec(float* W, const float* elig, const float* d_per_post,
+                       int n_post, int n_pre, float lr, float w_max) {
+    int total = n_post * n_pre;
+    reward_vec_kernel<<<grid(total), BLOCK>>>(W, elig, d_per_post, n_post, n_pre,
+                                              lr, w_max);
+    CUDA_CHECK(cudaGetLastError());
+}
