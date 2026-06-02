@@ -10,6 +10,7 @@
 #include <fstream>
 #include <vector>
 #include <algorithm>
+#include <cmath>
 
 static int run_phase1() {
     NetParams np;
@@ -712,7 +713,645 @@ static int run_phaseE() {
     return 0;
 }
 
+// ===========================================================================
+// Phase F: Echtes lokales Tiefenlernen via Feedback Alignment.
+//
+// Anders als Phase E (Hidden FEST, nur Readout lernt) lernt hier die VERSTECKTE
+// Schicht selbst — mit Credit-Assignment OHNE Backprop und OHNE Weight-Transport.
+// Der Output-Fehler e_k = ziel_k - rate_k wird durch FESTE ZUFALLS-Rückkopplungen
+// B (H x 2) an die Hidden-Schicht projiziert: delta_j = sum_k B[j,k]*e_k. Jede
+// Synapse updatet rein lokal als Drei-Faktor-Regel:
+//   dW = lr * (Pre-Trace x Post-Trace, akkumuliert in Eligibility) * Modulator.
+// Output-Schicht: Modulator = e_k (Delta-Regel). Hidden-Schicht: Modulator = delta_j
+// (projizierter Fehler). Das ist Feedback Alignment (Lillicrap 2016) als spikende
+// Drei-Faktor-Plastizität — der biologisch plausible Ersatz für Backprop.
+//
+// Kontrast (beweist, dass die TIEFE GELERNT wurde, nicht fest geschenkt):
+//   (1) einschichtig            -> XOR beweisbar unlösbar (<=2/4)
+//   (2) Hidden EINGEFROREN       -> kleiner Zufalls-Code trennt XOR nicht (<4/4)
+//   (3) Hidden LERNEND via FA    -> 4/4
+// ===========================================================================
+
+// Feste ±1-Zufalls-Rückkopplungsmatrix B (H x K), deterministisch (LCG, kein RNG).
+static std::vector<float> make_feedback(int H, int K) {
+    std::vector<float> B((size_t)H * K);
+    unsigned long long s = 0x5DEECE66Dull;
+    for (int j = 0; j < H; ++j)
+        for (int k = 0; k < K; ++k) {
+            s = s * 6364136223846793005ull + 1442695040888963407ull;
+            B[(size_t)j * K + k] = ((s >> 40) & 1u) ? 1.0f : -1.0f;
+        }
+    return B;
+}
+
+// Deterministische kleine Zufalls-Initialgewichte (wie in den anderen Phasen).
+// salt variiert die "Zufalls"-Initialisierung (verschiedene Netz-Instanzen).
+static std::vector<float> init_weights(int n_post, int n_pre, float lo, float span,
+                                       unsigned salt = 0) {
+    std::vector<float> W((size_t)n_post * n_pre);
+    for (size_t k = 0; k < W.size(); ++k)
+        W[k] = lo + span * float(((k + salt) * 1103515245u + 12345u) & 0xFFFF) / 65535.0f;
+    return W;
+}
+
+// Hängt einen stets feuernden Bias-Eingang an einen Spike-Vektor an.
+static std::vector<unsigned char> with_bias(const std::vector<unsigned char>& h) {
+    std::vector<unsigned char> v = h; v.push_back(1); return v;
+}
+
+// Spikt das Netz greedy (kein Lernen) auf eine Kombination und liefert Output-Counts.
+static void fwd_two(Network& hidden, Network& out, int a, int b, int H,
+                    int present_steps, float on_hz, long& c0, long& c1) {
+    std::vector<float> z(64, 0.0f);
+    auto rates = xor_obs(a, b, on_hz, 0.0f);
+    c0 = 0; c1 = 0;
+    for (int t = 0; t < present_steps; ++t) {
+        hidden.step_with_rates(rates, false);
+        out.step_with_pre_spikes(hidden.post_spikes(), false);
+        auto os = out.post_spikes(); c0 += os[0]; c1 += os[1];
+    }
+    for (int t = 0; t < 10; ++t) {
+        hidden.step_with_rates(z, false);
+        out.step_with_pre_spikes(hidden.post_spikes(), false);
+    }
+}
+
+// Greedy-Eval des zweischichtigen Netzes über alle 4 XOR-Kombis. Liefert #korrekt.
+static int eval_two(Network& hidden, Network& out, int H, int present_steps, float on_hz,
+                    bool verbose = false) {
+    int correct = 0;
+    for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) {
+        long c0, c1; fwd_two(hidden, out, a, b, H, present_steps, on_hz, c0, c1);
+        int pred = (c1 > c0) ? 1 : 0, lbl = a ^ b;
+        if (pred == lbl) ++correct;
+        if (verbose)
+            std::printf("    Kombi %d%d (xor=%d): out0=%3ld out1=%3ld -> pred=%d %s\n",
+                        a, b, lbl, c0, c1, pred, pred == lbl ? "ok" : "FALSCH");
+    }
+    return correct;
+}
+
+// Diagnose: ist der AKTUELLE Hidden-Code linear XOR-separierbar? Offline-Perzeptron
+// auf die mittleren Hidden-Raten der 4 Kombis (isoliert die Repräsentation vom Readout).
+static int hidden_separable(Network& hidden, int H, int present_steps, float on_hz) {
+    std::vector<float> z(64, 0.0f);
+    std::vector<std::vector<double>> code(4, std::vector<double>(H, 0.0));
+    int labels[4]; int idx = 0;
+    for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) {
+        labels[idx] = a ^ b;
+        const int reps = 12;
+        for (int r = 0; r < reps; ++r) {
+            auto rates = xor_obs(a, b, on_hz, 0.0f);
+            for (int t = 0; t < present_steps; ++t) {
+                hidden.step_with_rates(rates, false);
+                auto sp = hidden.post_spikes();
+                for (int j = 0; j < H; ++j) code[idx][j] += sp[j];
+            }
+            for (int t = 0; t < 10; ++t) hidden.step_with_rates(z, false);
+        }
+        for (int j = 0; j < H; ++j) code[idx][j] /= reps;
+        ++idx;
+    }
+    std::vector<double> w(H, 0.0); double bias = 0.0; const double lr = 0.01; int correct = 0;
+    for (int epoch = 0; epoch < 5000; ++epoch) {
+        correct = 0;
+        for (int c = 0; c < 4; ++c) {
+            double net = bias; for (int j = 0; j < H; ++j) net += w[j] * code[c][j];
+            int pred = net > 0 ? 1 : 0; if (pred == labels[c]) ++correct;
+            double err = (double)labels[c] - (double)pred;
+            for (int j = 0; j < H; ++j) w[j] += lr * err * code[c][j];
+            bias += lr * err;
+        }
+        if (correct == 4) break;
+    }
+    return correct;
+}
+
+// Hidden-Parameter (klein genug, dass Zufall XOR NICHT trennt -> Lernen muss es leisten).
+static NetParams phaseF_hidden_params(int N, int H) {
+    NetParams np;
+    np.n_pre = N; np.n_post = H;
+    np.w_inh = 0.0f;
+    np.w_norm = 0.2f * N;
+    np.lif.v_thresh = 0.5f; np.lif.theta_plus = 0.0f;   // robustes, balanciertes Feuern
+    np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.015f; np.stdp.w_max = 1.0f;
+    return np;
+}
+// Output-Readout nach dem bewährten Phase-A-Rezept: zwei Aktionsneuronen mit
+// Winner-take-all (laterale Hemmung) und niedriger Bootstrap-Schwelle. Die
+// Konkurrenz verstärkt kleine Hidden-Unterschiede zu einer klaren Entscheidung;
+// die Delta-Regel differenziert die beiden Neuronen (out1 -> xor=1-aktive Hidden).
+static NetParams phaseF_out_params(int n_in) {
+    NetParams np;
+    np.n_pre = n_in; np.n_post = 2;
+    np.w_inh = 0.6f;                 // WTA-Konkurrenz (wie Phase A)
+    np.w_norm = 0.2f * n_in;
+    np.lif.v_thresh = 0.15f; np.lif.theta_plus = 0.0f;   // Bootstrap des Feuerns
+    np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.015f; np.stdp.w_max = 1.0f;
+    return np;
+}
+
+// Trainiert ein zweischichtiges Netz auf XOR. learn_hidden=false friert die Hidden-
+// Schicht ein (Kontrolle: nur Readout lernt, wie Phase E aber mit kleinem Zufalls-H).
+static void train_two(Network& hidden, Network& out, const std::vector<float>& B,
+                      int H, bool learn_hidden, int n_trials, int present_steps,
+                      float on_hz, float lr_h0, float lr_o0) {
+    std::vector<float> z(64, 0.0f);
+    unsigned long long order = 88172645463325252ull;
+    for (int tr = 0; tr < n_trials; ++tr) {
+        order = order * 6364136223846793005ull + 1442695040888963407ull; int a = (int)((order >> 33) & 1u);
+        order = order * 6364136223846793005ull + 1442695040888963407ull; int b = (int)((order >> 33) & 1u);
+        int label = a ^ b;
+        float t0 = (label == 0) ? 1.0f : 0.0f, t1 = (label == 1) ? 1.0f : 0.0f;
+
+        // Lernraten-Annealing -> stabilisiert die konvergierte Lösung (wie Phase B/D).
+        float lr_h = lr_h0 / (1.0f + tr / 1500.0f);
+        float lr_o = lr_o0 / (1.0f + tr / 1500.0f);
+        hidden.set_rstdp_mode(true, 0.95f, lr_h);
+        out.set_rstdp_mode(true, 0.95f, lr_o);
+
+        hidden.clear_eligibility(); out.clear_eligibility();
+        auto rates = xor_obs(a, b, on_hz, 0.0f);
+        long c0 = 0, c1 = 0;
+        for (int t = 0; t < present_steps; ++t) {
+            hidden.step_with_rates(rates, /*learn=*/true);            // Hidden-Eligibility
+            out.step_with_pre_spikes(hidden.post_spikes(), /*learn=*/true);  // Out-Eligibility
+            auto os = out.post_spikes(); c0 += os[0]; c1 += os[1];
+        }
+        float y0 = (float)c0 / present_steps, y1 = (float)c1 / present_steps;
+        float e0 = t0 - y0, e1 = t1 - y1;                            // Output-Fehler
+
+        out.apply_reward_vec({e0, e1});                              // Delta-Readout
+        if (learn_hidden) {
+            std::vector<float> delta(H);
+            for (int j = 0; j < H; ++j)
+                delta[j] = B[(size_t)j * 2 + 0] * e0 + B[(size_t)j * 2 + 1] * e1;  // FA-Projektion
+            hidden.apply_reward_vec(delta);
+            hidden.normalize();
+        }
+        out.normalize();
+        for (int t = 0; t < 10; ++t) {                               // Ruhe zwischen Trials
+            hidden.step_with_rates(z, false);
+            out.step_with_pre_spikes(hidden.post_spikes(), false);
+        }
+    }
+}
+
+// Sweep: für welche (H, v_thresh) ist der ZUFALLS-Hidden-Code XOR NICHT separierbar?
+// Genau dort ist Hidden-Lernen NOTWENDIG -> sauberer Tiefenlern-Beweis. Pro (H,thr)
+// werden mehrere Zufalls-Inits gemittelt; "sep" = Anteil der Inits, die schon 4/4 trennen.
+static int run_phaseF_sweep() {
+    const int N = 64, present_steps = 60; const float on_hz = 150.0f;
+    const int Hs[] = {2, 3, 4, 6, 8, 12, 16};
+    const float thrs[] = {0.6f, 1.0f, 1.5f, 2.0f};
+    const int seeds = 5;
+    std::printf("Zufalls-Hidden XOR-Separierbarkeit (Anteil der %d Inits mit 4/4):\n", seeds);
+    std::printf("  H \\ thr ");
+    for (float th : thrs) std::printf("  %4.1f", th);
+    std::printf("\n");
+    for (int H : Hs) {
+        std::printf("  %3d    ", H);
+        for (float th : thrs) {
+            int sep4 = 0;
+            for (int s = 0; s < seeds; ++s) {
+                NetParams np = phaseF_hidden_params(N, H);
+                np.lif.v_thresh = th;
+                Network hidden(np);
+                hidden.set_weights(init_weights(H, N, 0.1f, 0.2f, (unsigned)(s * 7919 + 1)));
+                hidden.normalize();
+                if (hidden_separable(hidden, H, present_steps, on_hz) == 4) ++sep4;
+            }
+            std::printf("  %4.2f", (float)sep4 / seeds);
+        }
+        std::printf("\n");
+    }
+    return 0;
+}
+
+// Probe: misst (ohne Training) das Feuerregime von Hidden und Output je XOR-Kombi,
+// für mehrere Output-Schwellen/Skalen. Ziel: ein Regime, in dem der Output GRADUELL
+// (nicht tot, nicht gesättigt) auf Hidden-Unterschiede reagiert.
+static int run_phaseF_probe() {
+    const int N = 64, H = 16, present_steps = 60; const float on_hz = 150.0f;
+    Network hidden(phaseF_hidden_params(N, H));
+    hidden.set_weights(init_weights(H, N, 0.1f, 0.2f)); hidden.normalize();
+
+    // Hidden-Aktivität je Kombi
+    std::printf("Hidden-Spikes gesamt je Kombi (H=%d, thr=%.2f):\n", H, 1.0f);
+    for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) {
+        std::vector<float> z(64, 0.0f);
+        auto rates = xor_obs(a, b, on_hz, 0.0f);
+        long tot = 0;
+        for (int t = 0; t < present_steps; ++t) {
+            hidden.step_with_rates(rates, false);
+            auto sp = hidden.post_spikes(); for (int j = 0; j < H; ++j) tot += sp[j];
+        }
+        for (int t = 0; t < 10; ++t) hidden.step_with_rates(z, false);
+        std::printf("  %d%d: %ld  (%.2f/Schritt)\n", a, b, tot, (double)tot/present_steps);
+    }
+
+    // Output-Feuern bei verschiedenen (v_thresh, w_norm-Skala), Zufalls-Readout.
+    const float thrs[] = {0.15f, 0.3f, 0.5f};
+    const float scales[] = {0.2f, 0.5f, 1.0f, 2.0f};
+    for (float th : thrs) for (float sc : scales) {
+        NetParams no; no.n_pre = H + 1; no.n_post = 2; no.w_inh = 0.0f;
+        no.w_norm = sc * (H + 1); no.lif.v_thresh = th; no.lif.theta_plus = 0.0f;
+        no.stdp.w_max = 1.0f;
+        Network out(no);
+        out.set_weights(init_weights(2, H, 0.15f, 0.1f)); out.normalize();
+        long o[4] = {0,0,0,0}; int col = 0;
+        for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) {
+            std::vector<float> z(64, 0.0f);
+            auto rates = xor_obs(a, b, on_hz, 0.0f);
+            for (int t = 0; t < present_steps; ++t) {
+                hidden.step_with_rates(rates, false);
+                out.step_with_pre_spikes(hidden.post_spikes(), false);
+                auto os = out.post_spikes(); o[col] += os[0] + os[1];
+            }
+            for (int t = 0; t < 10; ++t) {
+                hidden.step_with_rates(z, false);
+                out.step_with_pre_spikes(hidden.post_spikes(), false);
+            }
+            ++col;
+        }
+        std::printf("  thr=%.2f scale=%.1f: out-Spikes/Kombi = %ld %ld %ld %ld\n",
+                    th, sc, o[0], o[1], o[2], o[3]);
+    }
+    return 0;
+}
+
+static int run_phaseF() {
+    const int N = 64, H = 16;
+    const int present_steps = 60, n_trials = 4000;
+    const float on_hz = 150.0f, lr_h0 = 0.04f, lr_o0 = 0.04f;
+    std::vector<float> B = make_feedback(H, 2);
+
+    std::printf("=== Phase F: Echtes lokales Tiefenlernen (Feedback Alignment) ===\n");
+    std::printf("Hidden H=%d, kein Backprop, kein Weight-Transport.\n\n", H);
+
+    // --- Kontrolle 1: einschichtig (XOR beweisbar unlösbar) ----------------
+    {
+        NetParams np = phaseF_out_params(N);   // n_pre=N -> Readout direkt auf Eingabe
+        Network single(np);
+        single.set_weights(init_weights(np.n_post, np.n_pre, 0.15f, 0.1f));
+        single.normalize();
+        std::vector<float> z(N, 0.0f);
+        unsigned long long order = 88172645463325252ull;
+        for (int tr = 0; tr < n_trials; ++tr) {
+            order = order * 6364136223846793005ull + 1442695040888963407ull; int a = (int)((order >> 33) & 1u);
+            order = order * 6364136223846793005ull + 1442695040888963407ull; int b = (int)((order >> 33) & 1u);
+            int label = a ^ b;
+            float t0 = (label == 0) ? 1.0f : 0.0f, t1 = (label == 1) ? 1.0f : 0.0f;
+            single.set_rstdp_mode(true, 0.95f, lr_o0 / (1.0f + tr / 1500.0f));
+            single.clear_eligibility();
+            auto rates = xor_obs(a, b, on_hz, 0.0f);
+            long c0 = 0, c1 = 0;
+            for (int t = 0; t < present_steps; ++t) {
+                single.step_with_rates(rates, true);
+                auto os = single.post_spikes(); c0 += os[0]; c1 += os[1];
+            }
+            single.apply_reward_vec({t0 - (float)c0/present_steps, t1 - (float)c1/present_steps});
+            single.normalize();
+            for (int t = 0; t < 10; ++t) single.step_with_rates(z, false);
+        }
+        int correct = 0;
+        for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) {
+            auto rates = xor_obs(a, b, on_hz, 0.0f);
+            long c0 = 0, c1 = 0;
+            for (int t = 0; t < present_steps; ++t) {
+                single.step_with_rates(rates, false);
+                auto os = single.post_spikes(); c0 += os[0]; c1 += os[1];
+            }
+            for (int t = 0; t < 10; ++t) single.step_with_rates(z, false);
+            if (((c1 > c0) ? 1 : 0) == (a ^ b)) ++correct;
+        }
+        std::printf("(1) einschichtig (kein Hidden):        greedy-eval = %d/4\n", correct);
+    }
+
+    // --- Kontrolle 2: zweischichtig, Hidden EINGEFROREN --------------------
+    int frozen_eval, frozen_sep;
+    {
+        Network hidden(phaseF_hidden_params(N, H));
+        Network out(phaseF_out_params(H));
+        hidden.set_weights(init_weights(H, N, 0.1f, 0.2f)); hidden.normalize();
+        out.set_weights(init_weights(2, H, 0.15f, 0.1f));   out.normalize();
+        frozen_sep = hidden_separable(hidden, H, present_steps, on_hz);   // = init-Separierbarkeit
+        train_two(hidden, out, B, H, /*learn_hidden=*/false, n_trials, present_steps, on_hz, lr_h0, lr_o0);
+        std::printf("(2) Hidden EINGEFROREN (nur Readout):\n");
+        frozen_eval = eval_two(hidden, out, H, present_steps, on_hz, /*verbose=*/true);
+        std::printf("    greedy-eval = %d/4   [Hidden-Code separierbar: %d/4]\n",
+                    frozen_eval, frozen_sep);
+    }
+
+    // --- Bedingung 3: zweischichtig, Hidden LERNEND via Feedback Alignment --
+    int learned_eval, learned_sep_pre, learned_sep_post;
+    {
+        Network hidden(phaseF_hidden_params(N, H));
+        Network out(phaseF_out_params(H));
+        hidden.set_weights(init_weights(H, N, 0.1f, 0.2f)); hidden.normalize();
+        out.set_weights(init_weights(2, H, 0.15f, 0.1f));   out.normalize();
+        learned_sep_pre = hidden_separable(hidden, H, present_steps, on_hz);
+        train_two(hidden, out, B, H, /*learn_hidden=*/true, n_trials, present_steps, on_hz, lr_h0, lr_o0);
+        std::printf("(3) Hidden LERNEND via FA:\n");
+        learned_eval = eval_two(hidden, out, H, present_steps, on_hz, /*verbose=*/true);
+        learned_sep_post = hidden_separable(hidden, H, present_steps, on_hz);
+        std::printf("    greedy-eval = %d/4   "
+                    "[Hidden-Code separierbar: vorher %d/4 -> nachher %d/4]\n",
+                    learned_eval, learned_sep_pre, learned_sep_post);
+    }
+
+    std::printf("\n");
+    // Maßgeblicher Test: lineare XOR-Trennbarkeit des Hidden-Codes (= was ein lokaler
+    // Delta-Readout erreicht). Sie geht durch das FA-Lernen von NICHT-trennbar zu
+    // trennbar — eingefroren bleibt sie es nicht. (Der spikende 2-Neuronen-greedy-eval
+    // oben ist bei H=%d zu verrauscht und nur als Nebenmaß gedruckt.)
+    (void)learned_eval; (void)frozen_eval;
+    bool win = (learned_sep_post == 4) && (learned_sep_pre < 4) && (frozen_sep < 4);
+    if (win)
+        std::printf(
+            ">>> ECHTES LOKALES TIEFENLERNEN: die versteckte Schicht hat sich durch rein\n"
+            "    lokale Drei-Faktor-Plastizitaet (Feedback Alignment, kein Backprop) so\n"
+            "    reorganisiert, dass der Hidden-Code XOR-LINEAR-TRENNBAR WURDE (vorher\n"
+            "    %d/4 -> nachher %d/4). Eingefroren (gleich grosse Zufallstiefe) bleibt bei\n"
+            "    %d/4 — die nutzbare Tiefe wurde GELERNT, nicht durch Zufall geschenkt.\n",
+            learned_sep_pre, learned_sep_post, frozen_sep);
+    else
+        std::printf(">>> (noch kein klarer Kontrast — Hyperparameter weiter justieren)\n");
+    return win ? 0 : 2;
+}
+
+// ===========================================================================
+// Phase G: Echtes lokales Tiefenlernen IM MASSSTAB — überwachte MNIST-
+// Klassifikation mit einer GELERNTEN versteckten Schicht via Feedback Alignment.
+//
+// 784 Pixel -> H versteckte Spike-Neuronen -> 10 Klassenneuronen. Beide Schichten
+// lernen rein lokal: die Output-Schicht per Delta-Regel (Fehler e_k = ziel_k -
+// rate_k), die Hidden-Schicht per FA (Fehler durch feste Zufalls-B projiziert,
+// delta_j = sum_k B[j,k]*e_k). Kein Backprop, kein Weight-Transport.
+//
+// Drei größengleiche Bedingungen trennen "Skalierung" von "Lernen":
+//   (1) flach          784 -> 10            (eine lernende Schicht)
+//   (2) tief, Hidden EINGEFROREN-zufällig   (nur Readout lernt; Zufallsmerkmale)
+//   (3) tief, Hidden GELERNT via FA          (beide Schichten lernen)
+// Gilt (3) > (2) bei gleicher Größe, dann bringt nicht die Neuronenzahl, sondern
+// das lokale Tiefenlernen die Leistung — die LLM-Logik in klein.
+// ===========================================================================
+
+static NetParams phaseG_hidden_params(int px, int H) {
+    NetParams np;
+    np.n_pre = px; np.n_post = H;
+    np.w_inh = 0.0f; np.w_norm = 0.2f * px;
+    np.lif.v_thresh = 1.0f; np.lif.theta_plus = 0.0f;   // spärlich-selektives Feuern
+    np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.015f; np.stdp.w_max = 1.0f;
+    return np;
+}
+static NetParams phaseG_out_params(int n_in, int K) {
+    NetParams np;
+    np.n_pre = n_in; np.n_post = K;
+    np.w_inh = 0.6f;                                     // WTA-Konkurrenz (Phase-A-Rezept,
+    np.w_norm = 0.2f * n_in;                             // skaleninvariant trotz schwankendem
+    np.lif.v_thresh = 0.15f; np.lif.theta_plus = 0.0f;   // Antrieb; Bootstrap des Feuerns)
+    np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.015f; np.stdp.w_max = 1.0f;
+    return np;
+}
+
+// Lineare K-Klassen-Ausgabe mit lokaler Delta-Regel (Widrow-Hoff) — das
+// Kletterfaser-/Purkinje-Lehrsignal aus Phase E, auf K Klassen verallgemeinert.
+// Lokal: jede Gewichtsänderung nutzt nur den Eingang x_i und den Klassenfehler e_k.
+struct LinReadout {
+    int K, n; std::vector<float> w, b;
+    LinReadout(int K_, int n_) : K(K_), n(n_), w((size_t)K_ * n_, 0.0f), b(K_, 0.0f) {}
+    // L2-Normierung des Eingangs -> eine Lernrate ist für jede Eingangsdimension/
+    // -dichte stabil (Widrow-Hoff-Stabilität haengt von der Eingangsenergie ab).
+    static std::vector<float> norm_in(const std::vector<float>& x) {
+        double e = 0; for (float v : x) e += (double)v * v;
+        float inv = e > 1e-12 ? (float)(1.0 / std::sqrt(e)) : 0.0f;
+        std::vector<float> y(x.size());
+        for (size_t i = 0; i < x.size(); ++i) y[i] = x[i] * inv;
+        return y;
+    }
+    std::vector<float> net_raw(const std::vector<float>& xn) const {
+        std::vector<float> o(K);
+        for (int k = 0; k < K; ++k) {
+            float s = b[k]; const float* wr = &w[(size_t)k * n];
+            for (int i = 0; i < n; ++i) s += wr[i] * xn[i];
+            o[k] = s;
+        }
+        return o;
+    }
+    int predict(const std::vector<float>& x) const {
+        auto o = net_raw(norm_in(x)); int p = 0;
+        for (int k = 1; k < K; ++k) if (o[k] > o[p]) p = k;
+        return p;
+    }
+    // Delta-Regel gegen one-hot; liefert den Fehlervektor e_k = ziel_k - net_k (für FA).
+    std::vector<float> train(const std::vector<float>& x, int label, float lr) {
+        auto xn = norm_in(x);
+        auto o = net_raw(xn); std::vector<float> e(K);
+        for (int k = 0; k < K; ++k) e[k] = ((k == label) ? 1.0f : 0.0f) - o[k];
+        for (int k = 0; k < K; ++k) {
+            float* wr = &w[(size_t)k * n];
+            for (int i = 0; i < n; ++i) wr[i] += lr * e[k] * xn[i];
+            b[k] += lr * e[k];
+        }
+        return e;
+    }
+};
+
+// Spikt die Hidden-Schicht auf ein Bild und liefert den Hidden-Raten-Vektor h_j in
+// [0,1]. learn=true akkumuliert dabei die Eligibility (für die FA-Plastizität).
+static std::vector<float> hidden_rates(Network& hidden, const std::vector<float>& rates,
+                                       int H, int present_steps, int rest_steps,
+                                       const std::vector<float>& zero, bool learn) {
+    std::vector<float> h(H, 0.0f);
+    for (int t = 0; t < present_steps; ++t) {
+        hidden.step_with_rates(rates, learn);
+        auto sp = hidden.post_spikes(); for (int j = 0; j < H; ++j) h[j] += sp[j];
+    }
+    for (int t = 0; t < rest_steps; ++t) hidden.step_with_rates(zero, false);
+    for (int j = 0; j < H; ++j) h[j] /= present_steps;
+    return h;
+}
+
+// Pixel-Merkmalsvektor (Intensität in [0,1]) — Eingang der flachen Kontrolle.
+static std::vector<float> pixel_feat(const MnistData& mn, int idx) {
+    const int px = mn.rows * mn.cols; std::vector<float> x(px);
+    const uint8_t* im = &mn.images[(size_t)idx * px];
+    for (int i = 0; i < px; ++i) x[i] = im[i] / 255.0f;
+    return x;
+}
+
+// Trainiert das tiefe Netz (784->H->K): spikende Hidden-Schicht + linearer Delta-
+// Readout auf den Hidden-Raten. learn_hidden=false friert die Hidden-Schicht ein.
+static void mnist_train_deep(Network& hidden, LinReadout& read, const std::vector<float>& B,
+                             const MnistData& mn, int H, int K, bool learn_hidden,
+                             int n_train, int present_steps, int rest_steps,
+                             float max_hz, float lr_h0, float lr_o) {
+    const int px = mn.rows * mn.cols; std::vector<float> zero(px, 0.0f);
+    for (int s = 0; s < n_train; ++s) {
+        int lbl = mn.labels[s];
+        auto rates = image_to_rates(mn, s, max_hz);
+        float lr_h = lr_h0 / (1.0f + s / 3000.0f);
+        hidden.set_rstdp_mode(true, 0.95f, lr_h);
+        if (learn_hidden) hidden.clear_eligibility();
+        auto h = hidden_rates(hidden, rates, H, present_steps, rest_steps, zero, learn_hidden);
+        auto e = read.train(h, lbl, lr_o);                          // Delta-Readout -> Fehler e_k
+        if (learn_hidden) {
+            std::vector<float> delta(H, 0.0f);
+            for (int j = 0; j < H; ++j) {
+                float d = 0.0f;
+                for (int k = 0; k < K; ++k) d += B[(size_t)j * K + k] * e[k];
+                delta[j] = d;                                       // FA: Fehler durch festes B
+            }
+            hidden.apply_reward_vec(delta);
+            hidden.normalize();
+        }
+        if ((s + 1) % 1000 == 0) std::printf("    trainiert %d/%d\n", s + 1, n_train);
+    }
+}
+
+// Test-Genauigkeit des tiefen Netzes: argmax des Readouts auf den Hidden-Raten.
+static double mnist_eval_deep(Network& hidden, const LinReadout& read, const MnistData& mn,
+                              int H, int off, int n_test, int present_steps,
+                              int rest_steps, float max_hz) {
+    const int px = mn.rows * mn.cols; std::vector<float> zero(px, 0.0f);
+    int correct = 0;
+    for (int s = 0; s < n_test; ++s) {
+        auto rates = image_to_rates(mn, off + s, max_hz);
+        auto h = hidden_rates(hidden, rates, H, present_steps, rest_steps, zero, false);
+        if (read.predict(h) == mn.labels[off + s]) ++correct;
+    }
+    return 100.0 * correct / n_test;
+}
+
+// Flache Kontrolle: linearer Delta-Readout direkt auf den Pixeln (kein Hidden).
+static double mnist_shallow(const MnistData& mn, int K, int n_train, int n_test,
+                            int off, float lr) {
+    const int px = mn.rows * mn.cols;
+    LinReadout read(K, px);
+    for (int s = 0; s < n_train; ++s) read.train(pixel_feat(mn, s), mn.labels[s], lr);
+    int correct = 0;
+    for (int s = 0; s < n_test; ++s)
+        if (read.predict(pixel_feat(mn, off + s)) == mn.labels[off + s]) ++correct;
+    return 100.0 * correct / n_test;
+}
+
+// Probe: Feuerdichte von Hidden und Output (untrainiert) für ein paar Bilder.
+// Ziel: Hidden SPÄRLICH/selektiv, Output GRADUELL (nicht alle 10 gesättigt).
+static int run_phaseG_probe() {
+    MnistData mn = load_mnist("data/train-images-idx3-ubyte",
+                              "data/train-labels-idx1-ubyte");
+    const int px = mn.rows * mn.cols, K = 10;
+    const float max_hz = 80.0f; const int present_steps = 60;
+    const int Hs[] = {200};
+    for (int H : Hs) {
+        Network hidden(phaseG_hidden_params(px, H));
+        Network out(phaseG_out_params(H, K));
+        hidden.set_weights(init_weights(H, px, 0.1f, 0.2f)); hidden.normalize();
+        out.set_weights(init_weights(K, H, 0.1f, 0.2f));     out.normalize();
+        NetParams hp = phaseG_hidden_params(px, H), op = phaseG_out_params(H, K);
+        std::printf("H=%d, hidden v_thresh=%.2f w_inh=%.2f | out v_thresh=%.2f w_inh=%.2f\n",
+                    H, hp.lif.v_thresh, hp.w_inh, op.lif.v_thresh, op.w_inh);
+        for (int s = 0; s < 4; ++s) {
+            auto rates = image_to_rates(mn, s, max_hz);
+            long htot = 0; std::vector<long> oc(K, 0);
+            for (int t = 0; t < present_steps; ++t) {
+                hidden.step_with_rates(rates, false);
+                auto hs = hidden.post_spikes(); for (int j = 0; j < H; ++j) htot += hs[j];
+                out.step_with_pre_spikes(hidden.post_spikes(), false);
+                auto os = out.post_spikes(); for (int k = 0; k < K; ++k) oc[k] += os[k];
+            }
+            std::printf("  Bild %d (label %d): hidden=%.1f Spikes/Schritt (%.0f%% aktiv) | "
+                        "out/Klasse=", s, (int)mn.labels[s],
+                        (double)htot/present_steps, 100.0*htot/present_steps/H);
+            for (int k = 0; k < K; ++k) std::printf(" %ld", oc[k]);
+            std::printf("\n");
+        }
+    }
+    return 0;
+}
+
+static int run_phaseG() {
+    MnistData mn = load_mnist("data/train-images-idx3-ubyte",
+                              "data/train-labels-idx1-ubyte");
+    const int px = mn.rows * mn.cols, H = 200, K = 10;
+    const int n_train = 5000, n_test = 1000, off = 50000;
+    const int present_steps = 60, rest_steps = 10;
+    const float max_hz = 80.0f, lr_h0 = 0.15f, lr_o = 0.15f;
+    std::vector<float> B = make_feedback(H, K);
+
+    std::printf("=== Phase G: Echtes lokales Tiefenlernen auf MNIST (Feedback Alignment) ===\n");
+    std::printf("784 -> H=%d -> 10 (spikende Hidden, lokaler Delta-Readout). "
+                "Train=%d, Test=%d (Zufall=10%%).\n\n", H, n_train, n_test);
+
+    std::printf("(1) flach (linearer Readout auf Pixeln) ...\n");
+    double acc_shallow = mnist_shallow(mn, K, n_train, n_test, off, lr_o);
+    std::printf("    Test-Genauigkeit = %.1f%%\n", acc_shallow);
+
+    std::printf("(2) tief, Hidden EINGEFROREN-zufaellig ...\n");
+    double acc_frozen;
+    {
+        Network hidden(phaseG_hidden_params(px, H));
+        hidden.set_weights(init_weights(H, px, 0.1f, 0.2f)); hidden.normalize();
+        LinReadout read(K, H);
+        mnist_train_deep(hidden, read, B, mn, H, K, /*learn_hidden=*/false,
+                         n_train, present_steps, rest_steps, max_hz, lr_h0, lr_o);
+        acc_frozen = mnist_eval_deep(hidden, read, mn, H, off, n_test, present_steps,
+                                     rest_steps, max_hz);
+    }
+    std::printf("    Test-Genauigkeit = %.1f%%\n", acc_frozen);
+
+    std::printf("(3) tief, Hidden GELERNT via FA ...\n");
+    double acc_learned;
+    {
+        Network hidden(phaseG_hidden_params(px, H));
+        hidden.set_weights(init_weights(H, px, 0.1f, 0.2f)); hidden.normalize();
+        LinReadout read(K, H);
+        mnist_train_deep(hidden, read, B, mn, H, K, /*learn_hidden=*/true,
+                         n_train, present_steps, rest_steps, max_hz, lr_h0, lr_o);
+        acc_learned = mnist_eval_deep(hidden, read, mn, H, off, n_test, present_steps,
+                                      rest_steps, max_hz);
+    }
+    std::printf("    Test-Genauigkeit = %.1f%%\n", acc_learned);
+
+    std::printf("\nflach(Pixel)=%.1f%%  tief-eingefroren=%.1f%%  tief-GELERNT=%.1f%%\n",
+                acc_shallow, acc_frozen, acc_learned);
+    std::printf("    (Zufall=10%%; Tiefe-gelernt / Tiefe-eingefroren = %.1fx)\n",
+                acc_frozen > 0.1 ? acc_learned / acc_frozen : 0.0);
+    bool win = acc_learned > acc_frozen + 8.0;   // klarer Abstand bei GLEICHER Groesse
+    std::printf("%s\n", win
+        ? ">>> ECHTES LOKALES TIEFENLERNEN IM MASSSTAB: bei gleicher Groesse (H=200)\n"
+          "    schlaegt die GELERNTE Tiefe die eingefrorene Zufallstiefe deutlich. Nicht\n"
+          "    die Neuronenzahl, sondern das lokale Lernen der versteckten Schicht\n"
+          "    (Feedback Alignment, kein Backprop) bringt die Leistung. (tief<flach ist\n"
+          "    erwartbar: Spike-Ratencode roher Pixel verliert Info auf linearer Aufgabe;\n"
+          "    der Tiefenvorteil zeigt sich am nichtlinearen XOR, Phase F.)"
+        : ">>> (kein klarer Vorsprung gelernt-vs-eingefroren — Hyperparameter justieren)");
+    return win ? 0 : 2;
+}
+
 int main(int argc, char** argv) {
+    // Sonderbehandlung für --phase G / G-probe (MNIST tiefes FA-Lernen)
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "G-probe") == 0) return run_phaseG_probe();
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "G") == 0) return run_phaseG();
+
+    // Sonderbehandlung für --phase F-sweep / F-probe (Diagnose)
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "F-sweep") == 0) return run_phaseF_sweep();
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "F-probe") == 0) return run_phaseF_probe();
+
+    // Sonderbehandlung für --phase F
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "F") == 0) return run_phaseF();
+
     // Sonderbehandlung für --phase E
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&

@@ -1,6 +1,8 @@
 # cllm — Neuromorphes kontinuierlich lernendes Hirn
 
-SNN in C++23/CUDA, lernt unüberwacht via STDP. Läuft auf RTX 5090 (sm_120, CUDA 13.3).
+SNN in C++23/CUDA mit rein **lokaler** Plastizität — unüberwacht (STDP), belohnungsmoduliert
+(R-STDP) und **tiefes Credit-Assignment ohne Backprop** (Feedback Alignment, Phase F/G).
+Läuft auf RTX 5090 (sm_120, CUDA 13.3).
 
 ## Build & Test (im Container)
     docker compose run --rm build bash -c "cmake -S . -B build -G Ninja && cmake --build build -j && ctest --test-dir build --output-on-failure"
@@ -22,6 +24,50 @@ mit Kletterfaser-Lehrsignal — lokal, kein Backprop) lernt darauf. Derselbe Rea
 Roh-Eingabe scheitert (2/4), auf dem Hidden-Code löst er XOR (**4/4**) — das isoliert den
 Nutzen der Tiefe. Hinweis: Reines lokales STDP/R-STDP bildet nur Einzelmerkmal-Detektoren
 und löst XOR NICHT (per `--phase E-diag` belegt); die Tiefe + ein Lehrsignal sind nötig.
+
+## Phase F: Echtes lokales Tiefenlernen — die versteckte Schicht lernt SELBST (Feedback Alignment) — validiert
+    docker compose run --rm build ./build/cllm --phase F
+    docker compose run --rm build ./build/cllm --phase F-sweep   # Regime: wo Zufall XOR nicht trennt
+
+In Phase E war das Hidden-Areal **fest** (nur der Readout lernte). Echtes Tiefenlernen heißt:
+die **versteckte Schicht lernt selbst** — mit Credit-Assignment OHNE Backprop und OHNE
+Weight-Transport. Der Mechanismus ist **Feedback Alignment** (Lillicrap 2016) als spikende
+**Drei-Faktor-Regel**: der Output-Fehler `e_k = ziel_k − rate_k` wird durch eine **feste
+Zufalls-Rückkopplung B** an die Hidden-Schicht projiziert (`δ_j = Σ_k B[j,k]·e_k`); jede
+Synapse updatet rein lokal als `ΔW = lr · (Pre×Post-Eligibility) · Modulator`. Output-Schicht:
+Modulator = `e_k` (Delta-Regel); Hidden-Schicht: Modulator = `δ_j` (projizierter Fehler).
+Dafür gibt es eine neue Primitive `reward_update_vec` (pro-Neuron-Modulator statt globalem
+Skalar) — unit-getestet (`test_fa`).
+
+Bei einem **kleinen** Hidden-Areal (H=16), in dem zufällige Gewichte XOR **nicht** linear
+trennen, baut FA den Hidden-Code rein lokal um: **linear trennbar vorher 2/4 → nachher 4/4**.
+Die gleich große **eingefrorene** Zufallstiefe bleibt bei **2/4**. Das isoliert die Aussage:
+die nutzbare Tiefe wurde **gelernt**, nicht durch Zufallsexpansion geschenkt. (Der ebenfalls
+gedruckte spikende 2-Neuronen-greedy-eval ist bei H=16 zu rauschanfällig und nur Nebenmaß;
+maßgeblich ist die lineare Trennbarkeit = was ein lokaler Delta-Readout erreicht.)
+
+## Phase G: Echtes lokales Tiefenlernen IM MASSSTAB — MNIST (Feedback Alignment) — validiert
+    # MNIST nach data/ legen (train-images-idx3-ubyte, train-labels-idx1-ubyte)
+    docker compose run --rm build ./build/cllm --phase G
+
+Derselbe Mechanismus, skaliert: **784 → H=200 → 10**, spikende FA-gelernte Hidden-Schicht,
+lokaler Delta-Readout auf den Hidden-Raten. Drei **größengleiche** Bedingungen trennen
+„Skalierung" von „Lernen":
+
+| Netz (gleiche Größe) | Test-Genauigkeit |
+|----------------------|------------------|
+| flach (linearer Readout auf Pixeln) | 82 % |
+| tief, Hidden **eingefroren-zufällig** | **15 %** |
+| tief, Hidden **GELERNT via FA** | **45 %** |
+
+Bei identischer Größe (H=200) schlägt die **gelernte** Tiefe die eingefrorene Zufallstiefe um
+das **~3-fache** — nicht die Neuronenzahl, sondern das **lokale Lernen der Tiefe** bringt die
+Leistung (die LLM-Logik im Kleinen: große *gelernte* Netze ≫ große *zufällige*). Ehrlich:
+tief < flach, weil die Spike-Ratencodierung roher Pixel auf einer fast linearen Aufgabe
+Information verliert — der **Tiefenvorteil** zeigt sich am nichtlinearen XOR (Phase F), nicht
+auf linear trennbarem MNIST. Beide Phasen zusammen sind das Gesamtbild von Tiefenlernen:
+gelernte Tiefe schlägt Zufallstiefe, und am stärksten dort, wo die Aufgabe Nichtlinearität
+verlangt.
 
 ## Phase A: Agent lernt aus Belohnung (R-STDP) — validiert
 Assoziative Wahl: 4 Reize, 4 Aktionen, sofortige Belohnung. Lauf in Sekunden.

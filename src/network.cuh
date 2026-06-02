@@ -31,6 +31,11 @@ public:
     void clear_eligibility();
     void apply_reward(float d);   // W += lr*d*elig (geclippt auf [0, w_max])
 
+    // Feedback-Alignment: ein Modulator je post-Neuron (Größe n_post) statt eines
+    // globalen Skalars. W[j,i] += lr*d[j]*elig[j,i]. Damit lernt eine versteckte
+    // Schicht aus einem (durch feste Zufallsgewichte) projizierten Fehlersignal.
+    void apply_reward_vec(const std::vector<float>& d_per_post);
+
 private:
     void run_step(bool learn);
 
@@ -53,4 +58,5 @@ private:
     float elig_decay_ = 0.99f;
     float lr_ = 0.01f;
     float* d_elig_ = nullptr;
+    float* d_mod_ = nullptr;   // Modulator-Vektor (n_post) für Feedback-Alignment
 };
