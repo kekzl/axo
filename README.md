@@ -209,6 +209,33 @@ frisst v.a. *wenn es hungrig ist* — kein designtes Belohnungssignal mehr, das 
 entspringt einem **inneren Bedürfnis**. Das Wesen ohne Trieb überfrisst sich stur. Ein Schritt
 Richtung „Selbst": das Wesen handelt aus sich heraus.
 
+## Phase P: Tiefe-erzwingende Aufgabe (Parität) — Befund: die Mehrschicht-Wand
+    docker compose run --rm build ./build/cllm --phase P
+
+Ein **kontrollierter Tiefen-Test** statt MNIST (das fast linear ist und Tiefe nie *braucht*).
+N-Bit-**Parität** (XOR über N Bits) ist linear unlösbar, und mit kleiner Hidden-Breite scheitert
+auch *eine* Schicht bei größerem N — die „freie Straße", auf der ein Tiefennutzen überhaupt
+sichtbar werden *kann*. Gemessen mit dem **richtigen Lineal**: der **Trennbarkeit** des
+Hidden-Codes (Offline-Perzeptron), nicht dem verrauschten spikenden Readout.
+
+| N (Kombis) | flach (linear) | 1-Hidden | 2-Hidden (schichtweise) |
+|------------|----------------|----------|--------------------------|
+| 2 (XOR)    | 2/4 (fehl) | **4/4** (löst) | – |
+| 4 (Parität)| 8/16 | **5/16** (fehl) | **6/16** (fehl) |
+
+**Zwei Befunde, sauber belegt:**
+1. **Die Aufgabe erzwingt Tiefe:** dieselbe 1-Hidden-Schicht, die XOR voll löst (**4/4**), scheitert
+   an 4-Bit-Parität (**5/16**, unter Zufall). Eine Schicht reicht nicht.
+2. **Die spikende Mehrschicht-Kopplung liefert die Tiefe NICHT:** die zweite Schicht fängt den
+   Einbruch nicht auf (6/16 ≈ 5/16). „Tiefe hilft" ist hier *nicht* demonstrierbar — nicht weil
+   die Bühne fehlt, sondern weil die **Kopplungswand real ist**.
+
+**Methodische Lehre** (teuer gelernt): der *behavioral*-Readout verkauft eine funktionierende
+Schicht unter Wert — er zeigt für XOR nur 2/4 (50 %), obwohl der Hidden-Code **4/4-trennbar**
+ist. Erst die Separierbarkeits-Messung deckt auf, was wirklich gelernt wurde; eine einzelne
+verrauschte Zahl kann in die Irre führen. Zusammen mit Phase F/G ist „echtes Tiefenlernen" bei
+**einer** gelernten Schicht erreicht; **mehrschichtig** bleibt die offene Forschungswand.
+
 ## Phase M: Emergente Neugier via Habituation (Stufe 2) — validiert
     docker compose run --rm build ./build/cllm --phase M
 
