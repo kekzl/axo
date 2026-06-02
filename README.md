@@ -197,6 +197,31 @@ frisst v.a. *wenn es hungrig ist* — kein designtes Belohnungssignal mehr, das 
 entspringt einem **inneren Bedürfnis**. Das Wesen ohne Trieb überfrisst sich stur. Ein Schritt
 Richtung „Selbst": das Wesen handelt aus sich heraus.
 
+## Phase M: Neugier + Weltmodell — Exploration aus eigenem Antrieb (Stufe 2)
+    docker compose run --rm build ./build/cllm --phase M
+
+Erster Schritt von Stufe 2: **intrinsische Motivation**. Kein Futter, kein externes Ziel — das
+Wesen exploriert aus **Neugier**. Es lebt in zwei Räumen, verbunden durch **eine einzige Tür**,
+baut aus seiner Erfahrung eine **Karte** (besuchte Zellen + entdeckte Wände = sein Weltmodell)
+und sucht gezielt das **am wenigsten Besuchte**.
+
+| Schritt | 200 | 500 | 1000 | 2000 | 3000 |
+|---------|-----|-----|------|------|------|
+| **neugierig** | 92 | **111** | 111 | 111 | 111 |
+| Zufall | 38 | 51 | 55 | 57 | 111 |
+
+Das neugierige Wesen findet die Tür und erkundet **beide Räume schon bei Schritt 500** (alle 111
+erreichbaren Zellen). Der Zufalls-Wanderer bleibt **~6× länger im Startraum gefangen** (~55
+Zellen), bis er irgendwann zufällig durch die Tür stolpert. Gerichtete Exploration aus innerem
+Antrieb schlägt blinden Zufall — und ein Weltmodell (die Karte) entsteht dabei.
+
+**Ehrlich:** das ist hier *gerichtete Exploration über eine gelernte Karte* (zählbasierte
+Neuheit) — ein sauberer Konzept-Beweis für intrinsische Motivation + Weltmodell, aber noch
+*nicht* aus spikender lokaler Plastizität emergent. Ein erster Versuch mit R-STDP scheiterte
+lehrreich: eine reward-getriebene Motorpolitik **konvergiert** zu einer festen Gewohnheit und
+kann dann gerade *nicht* mehr explorieren — Neugier braucht eine Politik, die nie festfriert.
+Das emergent-spikende Neugier-Verhalten ist der nächste, schwerere Brocken.
+
 ## Phase A: Agent lernt aus Belohnung (R-STDP) — validiert
 Assoziative Wahl: 4 Reize, 4 Aktionen, sofortige Belohnung. Lauf in Sekunden.
     docker compose run --rm build ./build/cllm --phase A
