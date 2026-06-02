@@ -166,9 +166,18 @@ Es vereint alles Bisherige:
   **erkundet** seine Welt aus Habituations-Neugier — es deckt im Leben alle Zellen ab,
 - **meidet Gefahr**: eine Gefahrenzelle kostet Energie; nach dem ersten Schmerz **merkt** es sie
   sich und meidet sie.
+- **kategorisiert Objekte mit geerdeten Symbolen** (Stufe 3 integriert): Nahrung gibt es
+  **nahrhaft** vs **giftig** (je distinkte Erscheinung). Ein bei der Geburt **unüberwacht**
+  gebildetes Symbol-Areal (Reinheit ~1.0) erkennt den Typ; das Wesen lernt aus seinen
+  **Energie-Konsequenzen** den **Wert** jedes Symbols → es frisst Gutes, meidet Giftiges. Dieses
+  Wissen **persistiert**: geboren *naiv* (~55 % Giftvermeidung, lernt im Leben auf ~76 %), erwacht
+  *erfahren* (Vermeidung von Anfang an ~76 %). Nahrhaftes wird zuverlässig gefressen (0 verpasst).
 
-Damit lebt es *reich*: **jagen wenn hungrig, erkunden wenn satt, Gefahr meiden** — aus Hunger und
-Neugier, alles in einem Wesen.
+Damit lebt es *reich*: **jagen wenn hungrig, erkunden wenn satt, Gefahr meiden, gutes von giftigem
+Futter unterscheiden** — aus Hunger, Neugier und gelernten Objekt-Werten, alles in einem Wesen.
+(Ehrlich: das Giftvermeiden plateaut bei ~76 %, nicht 100 % — ein hungriges Wesen riskiert
+gelegentlich; realistischer Hunger-vs-Vorsicht-Kompromiss. Die Symbol-*Bindung* nutzt dieselbe
+gelieferte Struktur wie Phase S/T.)
 
 Beleg (getrennte Prozess-Neustarts): das Wesen **erwacht im Zustand, in dem es einschlief**:
 

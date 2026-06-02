@@ -1813,11 +1813,28 @@ static bool load_brain(Network& brain, const std::string& path, int n_post, int 
     f.read(reinterpret_cast<char*>(Wt.data()), Wt.size() * sizeof(float));
     brain.set_weights(Wt); return true;
 }
+// Persistenz fuer den Wert-Readout (LinReadout w,b) — einfacher Float-Dump.
+static void save_vec(const std::string& p, const std::vector<float>& w, const std::vector<float>& b){
+    std::ofstream f(p, std::ios::binary); int32_t n=(int32_t)w.size(), m=(int32_t)b.size();
+    f.write((char*)&n,4); f.write((char*)&m,4);
+    f.write((char*)w.data(),(long)w.size()*4); f.write((char*)b.data(),(long)b.size()*4);
+}
+static bool load_vec(const std::string& p, std::vector<float>& w, std::vector<float>& b){
+    std::ifstream f(p, std::ios::binary); if(!f) return false; int32_t n,m;
+    f.read((char*)&n,4); f.read((char*)&m,4); if((size_t)n!=w.size()||(size_t)m!=b.size()) return false;
+    f.read((char*)w.data(),(long)w.size()*4); f.read((char*)b.data(),(long)b.size()*4); return true;
+}
+// Phase-S/T-Symbolhelfer (weiter unten definiert) — fuer die Symbol-Integration im Wesen.
+static double s_rnd(unsigned long long& s);
+static std::vector<float> s_sym_input(int sym,int K,int B,float on_hz,unsigned long long& rng);
+static NetParams s_grp_params(int half,int Sg);
+static int s_gwin(Network& g,const std::vector<float>& slice,int Sg,int window,const std::vector<float>& z);
 
 // Eine Trieb-Lebensphase: das Wesen lebt mit Energie/Hunger. Hunger macht das Futter
 // reizvoll (incentive salience skaliert die Sicht); satt -> ruht, hungrig -> jagt.
 // Motor adaptiert langsam weiter. Aktualisiert energy; liefert Mahlzeiten (hungrig/satt).
-struct SessionLog { long meals=0, hungry_meals=0, sated_meals=0; int explored=0; int haz_early=0, haz_late=0; };
+struct SessionLog { long meals=0, hungry_meals=0, sated_meals=0; int explored=0; int haz_early=0, haz_late=0;
+    int nutri_eaten=0, nutri_skipped=0, tox_eaten_early=0, tox_eaten_late=0, tox_avoid_early=0, tox_avoid_late=0; };
 
 // Eine ganzheitliche Lebensphase: Hunger entscheidet zwischen JAGEN (hungrig, spikender
 // Motor zum Futter) und NEUGIER-Explorieren (satt, via Habituation im Ortszell-Areal).
@@ -1827,10 +1844,13 @@ static SessionLog live_session_drive(Network& sx, Network& sy, Network& motor, W
         unsigned long long& rng, int RW, int RH, int A, int present_steps, float on_hz,
         int n_steps, float& energy, float Emax, int food_timeout,
         const std::vector<float>& zx, const std::vector<float>& zy,
-        int hazx, int hazy) {
+        int hazx, int hazy, Network& obj, LinReadout& val, int objB, int S_obj) {
     const int W=w.W, H=w.H, C=W*H;
-    const float metab = 1.0f, restore = 30.0f, floor = 0.1f, haz_cost = 22.0f;
+    const float metab = 1.0f, restore = 30.0f, floor = 0.1f, haz_cost = 22.0f, tox_cost = 15.0f;
     const int dx[4]={0,1,0,-1}, dy[4]={-1,0,1,0};
+    // Typisierte Nahrung: ftype 0=nahrhaft, 1=giftig (je distinkte Erscheinung). Das Wesen lernt
+    // ueber seine ENERGIE-Konsequenzen den Wert jedes Symbols -> frisst Gutes, meidet Giftiges.
+    int ftype = j_rng(rng,2); std::vector<float> zObj((size_t)2*objB, 0.0f);
     // Ortszell-Areal fuer Neugier (Habituation), wie Phase M.
     NetParams np; np.n_pre=C; np.n_post=C; np.w_inh=0.0f; np.w_norm=0.0f;
     np.lif.v_thresh=0.15f; np.lif.theta_plus=0.5f; np.lif.tau_theta=4000.0f;
@@ -1889,11 +1909,29 @@ static SessionLog live_session_drive(Network& sx, Network& sy, Network& motor, W
             energy -= haz_cost; (t < n_steps/2 ? log.haz_early : log.haz_late)++;
             haz_known[(size_t)cur]=1;
         }
-        if (ate || ++since > food_timeout) {
-            if (ate) { energy += restore; if (energy>Emax) energy=Emax; ++log.meals;
-                       if (hungry) ++log.hungry_meals; else ++log.sated_meals; }
+        if (ate) {
+            // Objekt wahrnehmen + per Symbol kategorisieren; der gelernte Wert entscheidet fressen/meiden.
+            auto app = s_sym_input(ftype, 2, objB, on_hz, rng);
+            int tok = s_gwin(obj, app, S_obj, 20, zObj);
+            std::vector<float> oneh((size_t)S_obj, 0.0f); oneh[tok]=1.0f;
+            bool desperate = energy < 10.0f;                 // erst echt verhungernd -> isst auch Risiko
+            bool eat = (val.predict(oneh)==0) || desperate || (j_rng(rng,100) < 5);   // 5% Erkundung
+            if (eat) {
+                val.train(oneh, (ftype==0)?0:1, 0.2f);       // Wert AUS DER KONSEQUENZ lernen
+                if (ftype==0) { energy += restore; if (energy>Emax) energy=Emax; ++log.meals;
+                                if (hungry) ++log.hungry_meals; else ++log.sated_meals; ++log.nutri_eaten; }
+                else { energy -= tox_cost; (t<n_steps/2?log.tox_eaten_early:log.tox_eaten_late)++; }
+            } else {
+                if (ftype==1) (t<n_steps/2?log.tox_avoid_early:log.tox_avoid_late)++;
+                else ++log.nutri_skipped;
+            }
+            ftype = j_rng(rng,2);
             do { w.fx=j_rng(rng,w.W); w.fy=j_rng(rng,w.H); }
-            while ((w.fx==w.px&&w.fy==w.py) || (w.fx==hazx&&w.fy==hazy)); since = 0;  // Futter nicht auf Gefahr
+            while ((w.fx==w.px&&w.fy==w.py) || (w.fx==hazx&&w.fy==hazy)); since = 0;
+        } else if (++since > food_timeout) {
+            ftype = j_rng(rng,2);
+            do { w.fx=j_rng(rng,w.W); w.fy=j_rng(rng,w.H); }
+            while ((w.fx==w.px&&w.fy==w.py) || (w.fx==hazx&&w.fy==hazy)); since = 0;
         }
         if (energy <= 0.0f) energy = Emax*0.5f;
     }
@@ -1905,10 +1943,12 @@ static int run_live() {
     const int W = 7, H = 7, A = 4;
     const int RW = 2*W-1, RH = 2*H-1, Mx = 32, My = 32;
     const int present_steps = 20, session_steps = 6000, food_timeout = 3*(W+H), pretrain = 6000;
+    const int objB = 8, S_obj = 6, R_obj = 2*objB;        // Symbol-Areal fuer Objekttypen
     const float on_hz = 150.0f;
     std::filesystem::create_directories("being");
     const std::string sxp = "being/sx.bin", syp = "being/sy.bin",
-                      mop = "being/motor.bin", meta_path = "being/life.txt";
+                      mop = "being/motor.bin", meta_path = "being/life.txt",
+                      objp = "being/obj.bin", valp = "being/val.bin";
     std::vector<float> zx(RW, 0.0f), zy(RH, 0.0f);
 
     // Das ganze Wesen: zwei selbst-gelernte Sehkarten + Motor (alle persistent).
@@ -1916,6 +1956,8 @@ static int run_live() {
     NetParams mp; mp.n_pre = Mx+My; mp.n_post = A; mp.w_inh = 0.6f; mp.w_norm = 0.2f*(Mx+My);
     mp.lif.v_thresh = 0.15f; mp.stdp.a_plus = 0.02f; mp.stdp.a_minus = 0.015f; mp.stdp.w_max = 1.0f;
     Network motor(mp);
+    Network obj(s_grp_params(R_obj, S_obj));              // kategorisiert Objekt-Erscheinungen
+    LinReadout val(2, S_obj);                             // gelernter Wert je Symbol (gut/giftig)
 
     LifeMeta m = load_meta(meta_path);
     bool born = !load_brain(motor, mop, A, Mx+My);
@@ -1943,6 +1985,19 @@ static int run_live() {
                     m.energy < Emax*0.5f ? "hungrig" : "satt");
     }
 
+    // Symbol-Areal fuer Objekttypen: existiert es noch nicht (neues ODER aelteres Wesen ohne
+    // Symbole), bildet es sich JETZT unueberwacht (kritische Periode "Erscheinungen erkennen").
+    if (!load_brain(obj, objp, S_obj, R_obj)) {
+        obj.set_weights(init_weights(S_obj, R_obj, 0.1f, 0.2f)); obj.normalize();
+        std::vector<float> zO(R_obj, 0.0f); unsigned long long orng = rng ^ 0xCA7F00Dull;
+        for (int t=0;t<8000;++t){ int ty=j_rng(orng,2); auto a=s_sym_input(ty,2,objB,on_hz,orng);
+            for (int s=0;s<20;++s) obj.step_with_rates(a,true); obj.normalize();
+            for (int s=0;s<3;++s) obj.step_with_rates(zO,false); }
+        obj.set_theta(std::vector<float>(S_obj,0.0f));
+        std::printf("  (Symbol-Areal fuer Objekttypen gebildet — es lernt Werte im Leben)\n");
+    }
+    load_vec(valp, val.w, val.b);                        // Wert-Readout (fehlt -> frisch bei 0)
+
     // Wie gut sieht & jagt es (beim Erwachen, ohne zu lernen)?
     World wp{W,H, j_rng(rng,W),j_rng(rng,H), j_rng(rng,W),j_rng(rng,H)};
     while (wp.fx==wp.px&&wp.fy==wp.py){ wp.fx=j_rng(rng,W); wp.fy=j_rng(rng,H); }
@@ -1956,16 +2011,28 @@ static int run_live() {
     World w{W,H, j_rng(rng,W),j_rng(rng,H), j_rng(rng,W),j_rng(rng,H)};
     while ((w.fx==w.px&&w.fy==w.py)||(w.fx==hazx&&w.fy==hazy)){ w.fx=j_rng(rng,W); w.fy=j_rng(rng,H); }
     SessionLog lg = live_session_drive(sx, sy, motor, w, rng, RW, RH, A, present_steps, on_hz,
-                                       session_steps, m.energy, Emax, food_timeout, zx, zy, hazx, hazy);
+                                       session_steps, m.energy, Emax, food_timeout, zx, zy, hazx, hazy,
+                                       obj, val, objB, S_obj);
 
     m.age += session_steps; m.total_meals += lg.meals; ++m.sessions;
     write_weights(sxp, sx.get_weights(), Mx, RW);
     write_weights(syp, sy.get_weights(), My, RH);
     write_weights(mop, motor.get_weights(), A, Mx+My);
+    write_weights(objp, obj.get_weights(), S_obj, R_obj);
+    save_vec(valp, val.w, val.b);
     save_meta(meta_path, m);
 
-    std::printf("  Gelebt: %ld Mahlzeiten (%ld hungrig, %ld aus Neugier-Umherziehen satt).\n",
-                lg.meals, lg.hungry_meals, lg.sated_meals);
+    // Symbol-Reinheit (Token -> wahrer Objekttyp; nur zur Auswertung).
+    { std::vector<float> zO(R_obj,0.0f); unsigned long long er=rng^0xBEE5ull;
+      std::vector<std::vector<long>> cf(S_obj,std::vector<long>(2,0));
+      for(int t=0;t<400;++t){ int ty=j_rng(er,2); auto a=s_sym_input(ty,2,objB,on_hz,er);
+          cf[s_gwin(obj,a,S_obj,20,zO)][ty]++; }
+      double sp=0; for(int j=0;j<S_obj;++j) sp+=std::max(cf[j][0],cf[j][1]); sp/=400.0;
+      std::printf("  Symbole: Objekt-Reinheit %.2f. Giftiges gefressen %d->%d, gemieden %d->%d (frueh->spaet).\n",
+                  sp, lg.tox_eaten_early, lg.tox_eaten_late, lg.tox_avoid_early, lg.tox_avoid_late); }
+
+    std::printf("  Gelebt: %ld Mahlzeiten (%ld hungrig, %ld aus Neugier-Umherziehen satt). Nahrhaftes gefressen %d, gemieden %d.\n",
+                lg.meals, lg.hungry_meals, lg.sated_meals, lg.nutri_eaten, lg.nutri_skipped);
     std::printf("  Neugier: %d/%d Zellen erkundet.  Gefahr getreten: %d -> %d (frueh->spaet, lernt meiden).\n",
                 lg.explored, W*H, lg.haz_early, lg.haz_late);
     std::printf("*** Das Wesen schlaeft mit Energie %.0f (%s). Gesamtalter %ld / %ld Phasen. "
