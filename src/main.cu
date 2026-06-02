@@ -2614,6 +2614,68 @@ static int run_phaseS(){
     return 0;
 }
 
+// ===== Phase T: SEQUENZEN (Stufe 4) ========================================
+// go = (s2 == Nachfolger(s1)) im Zyklus A->B->C->A: haengt von BEIDEN Symbolen UND ihrer ORDNUNG
+// ab. Gedaechtnis (s1 halten, bis s2 kommt) + Ordnung sind noetig. Reuse der Phase-S-Symbolerkennung;
+// die Sequenz wird in ein GEORDNETES Token (tok1,tok2) gebunden (geliefertes Zeit-Slotting, wie das
+// Merkmals-Slotting in S). Ablationen: gedaechtnislos (nur s2) und Beutel (Symbole ohne Reihenfolge).
+static std::vector<float> s_sym_input(int sym,int K,int B,float on_hz,unsigned long long& rng){
+    int R=K*B; std::vector<float> r((size_t)R,0.0f);
+    for(int blk=0;blk<K;++blk){ bool act=(blk==sym);
+        for(int i=0;i<B;++i){ double p=act?0.85:0.06; if(s_rnd(rng)<p) r[(size_t)blk*B+i]=on_hz; } }
+    return r;
+}
+static int run_phaseT(){
+    const int K=2, B=8, R=K*B, S=6, window=20; const float on_hz=150.0f;
+    std::printf("=== Phase T: SEQUENZEN (Stufe 4) ===\n");
+    std::printf("go = (Sequenz ist genau A->B) — wahr nur fuer s1=A UND s2=B (in DIESER Reihenfolge).\n");
+    std::printf("Metrik: M1 Sequenz-Agent hoch, M2 > gedaechtnislos (nur s2), M3 > Beutel (ungeordnet).\n\n");
+
+    // Symbol-Areal unueberwacht (wie Phase S: STDP+WTA+abklingende Habituation; 2 Moden -> sauber).
+    Network sym(s_grp_params(R,S)); sym.set_weights(init_weights(S,R,0.1f,0.2f)); sym.normalize();
+    std::vector<float> zR(R,0.0f); unsigned long long rng=0x7E9ull;
+    for(int t=0;t<12000;++t){ int s=(int)(s_rnd(rng)*K)%K; auto in=s_sym_input(s,K,B,on_hz,rng);
+        for(int w=0;w<window;++w) sym.step_with_rates(in,true); sym.normalize();
+        for(int w=0;w<3;++w) sym.step_with_rates(zR,false); }
+    sym.set_theta(std::vector<float>(S,0.0f));
+
+    // Symbol-Reinheit (tok->Symbol) — Labels nur zur Auswertung.
+    std::vector<std::vector<long>> sc(S,std::vector<long>(K,0)); unsigned long long er=0xE7A1ull;
+    for(int t=0;t<600;++t){ int s=(int)(s_rnd(er)*K)%K; auto in=s_sym_input(s,K,B,on_hz,er);
+        sc[s_gwin(sym,in,S,window,zR)][s]++; }
+    double spur=0; for(int j=0;j<S;++j){ long m=0,tt=0; for(int c=0;c<K;++c){ m=std::max(m,sc[j][c]); tt+=sc[j][c]; } spur+=m; }
+    spur/=600.0; std::printf("Symbol-Reinheit (tok->Symbol)=%.2f\n", spur);
+
+    auto tok=[&](int s,unsigned long long& r){ auto in=s_sym_input(s,K,B,on_hz,r); return s_gwin(sym,in,S,window,zR); };
+    // mode 0=geordnet [tok1|tok2], 1=gedaechtnislos (nur tok2), 2=Beutel (tok1+tok2 ohne Reihenfolge)
+    auto run=[&](int mode,int n_train,int n_eval,unsigned long long seed)->double{
+        int dim=(mode==0)?S*S:S; LinReadout rd(2,dim);
+        auto build=[&](int s1,int s2,unsigned long long& r)->std::vector<float>{
+            int t1=tok(s1,r), t2=tok(s2,r); std::vector<float> v((size_t)dim,0.0f);
+            if(mode==0) v[t1*S+t2]=1.0f; else if(mode==1) v[t2]=1.0f; else { v[t1]+=1.0f; v[t2]+=1.0f; } return v; };
+        unsigned long long r=seed;
+        for(int t=0;t<n_train;++t){ int s1=(int)(s_rnd(r)*K)%K, s2=(int)(s_rnd(r)*K)%K;
+            auto in=build(s1,s2,r); rd.train(in,(s1==0&&s2==1)?1:0,0.1f); }
+        r=seed^0xBEEFull; long ok=0;
+        for(int t=0;t<n_eval;++t){ int s1=(int)(s_rnd(r)*K)%K, s2=(int)(s_rnd(r)*K)%K;
+            auto in=build(s1,s2,r); if(rd.predict(in)==((s1==0&&s2==1)?1:0))++ok; }
+        return (double)ok/n_eval; };
+    double a_seq=run(0,6000,900,0xA11ull), a_mem=run(1,6000,900,0xA11ull), a_bag=run(2,6000,900,0xA11ull);
+    std::printf("Korrektrate  Sequenz(geordnet)=%.2f  gedaechtnislos=%.2f  Beutel(ungeordnet)=%.2f\n\n",
+                a_seq, a_mem, a_bag);
+
+    bool pass = (spur>=0.90 && a_seq>=0.90 && (a_seq-a_mem)>=0.20 && (a_seq-a_bag)>=0.15);
+    if(pass)
+        std::printf(">>> BESTANDEN: Sequenz-Repraesentation. Der geordnete Sequenz-Agent loest die Regel\n"
+                    "    (%.2f), waehrend gedaechtnislos (%.2f, nur s2) UND Beutel (%.2f, Symbole ohne\n"
+                    "    Reihenfolge) klar scheitern. Das Wesen nutzt BEIDE Symbole UND ihre ORDNUNG.\n",
+                    a_seq, a_mem, a_bag);
+    else
+        std::printf(">>> NICHT bestanden (Symbol-Reinheit %.2f, Seq %.2f, Gedaechtnis-Luecke %.2f, Ordnungs-\n"
+                    "    Luecke %.2f). Ehrlich berichten.\n", spur, a_seq, a_seq-a_mem, a_seq-a_bag);
+    return 0;
+}
+
 // ===== --watch: dem lebenden Wesen in Echtzeit zuschauen ===================
 static void w_render(const World& w, int step, long meals, const char* status){
     std::printf("\033[2J\033[H");
@@ -2667,6 +2729,10 @@ int main(int argc, char** argv) {
     // --watch: dem lebenden Wesen zuschauen
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--watch") == 0) return run_watch();
+    // Sonderbehandlung für --phase T (Sequenzen, Stufe 4)
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "T") == 0) return run_phaseT();
     // Sonderbehandlung für --phase S (geerdete Symbole, Stufe 3)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&

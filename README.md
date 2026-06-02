@@ -227,6 +227,31 @@ Monopol kompetitiver Spiking-Zellen bricht erst die **abklingende** Habituation 
 wie Phase I), und die Aktionsauswahl braucht den **raten-basierten `LinReadout`** statt eines
 2-Neuronen-Spiking-WTA (WTA-Pathologie, wie Phase F/Pc) — beide Fixe kamen aus den eigenen Befunden.
 
+## Phase T: Sequenzen (Stufe 4) — validiert
+    docker compose run --rm build ./build/cllm --phase T
+
+Vom *einzelnen* Symbol (Stufe 3) zur **zeitlichen Sequenz**. Aufgabe: zwei Symbole nacheinander;
+`go = (Sequenz ist genau A→B)` — wahr **nur** wenn das erste A *und* das zweite B ist. Das hängt
+von **beiden** Symbolen **und ihrer Reihenfolge** ab.
+
+| Agent | sieht | Korrektrate |
+|-------|-------|-------------|
+| **Sequenz** (geordnetes Token `[tok1·S+tok2]`) | beide Symbole + Reihenfolge | **1.00** ✓ |
+| gedächtnislos | nur das zweite Symbol | 0.77 |
+| Beutel | beide Symbole, *ohne* Reihenfolge | 0.77 |
+
+**Bestanden — und beide Ablationen zählen:** Der Sequenz-Agent löst die Regel perfekt (1.00),
+während beide Kontrollen am trivialen „immer-nein"-Wert (0.77, da `go` nur ¼ der Sequenzen) kleben:
+- der **gedächtnislose** Agent kann `AB` nicht von `BB` unterscheiden → er braucht das **Gedächtnis**
+  an das erste Symbol;
+- der **Beutel**-Agent kann `AB` nicht von `BA` unterscheiden → er braucht die **Reihenfolge**.
+
+Die Symbol-Erkennung emergiert sauber unüberwacht (Reinheit **1.00**, das validierte Phase-S-Areal).
+**Ehrlich zur Reichweite:** wie in Phase S ist die *Bindung* der zwei Zeitschritte zu einem geordneten
+Token ein **geliefertes Zeit-Slotting** (Register „erst/dann") — derselbe Entwirren-Bias über die Zeit
+statt über Merkmale. (3-Symbol-Alphabet: das unüberwachte Clustern von 3 Moden war noch zu flaky —
+mit 2 Symbolen sauber; mehr Symbole ist offene Tuning-Arbeit am Spiking-Clustering.)
+
 ## Phase L: Innere Triebe — das Wesen handelt aus eigenem Antrieb — validiert
     docker compose run --rm build ./build/cllm --phase L
 
