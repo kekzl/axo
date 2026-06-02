@@ -26,6 +26,13 @@ public:
     // Konkurrenz). Aufruf z.B. einmal pro Bild statt jeden Zeitschritt.
     void normalize();
 
+    // Homöostase-Zustand (adaptive Schwelle theta je Neuron) lesen/setzen. Für
+    // kontinuierliches Lernen: theta merkt sich "belegte" Neuronen (Müdigkeit
+    // schützt altes Wissen). Zum reinen Gewichts-Readout vor der Messung sichern,
+    // null setzen, danach wiederherstellen.
+    std::vector<float> get_theta() const;
+    void set_theta(const std::vector<float>& theta);   // Größe n_post
+
     // R-STDP-Modus: Plastizität fließt in Eligibility-Spuren statt direkt ins Gewicht.
     void set_rstdp_mode(bool on, float elig_decay, float lr);
     void clear_eligibility();

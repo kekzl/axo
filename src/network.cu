@@ -78,6 +78,18 @@ void Network::normalize() {
     CUDA_CHECK(cudaDeviceSynchronize());
 }
 
+std::vector<float> Network::get_theta() const {
+    std::vector<float> t(p_.n_post);
+    CUDA_CHECK(cudaMemcpy(t.data(), d_theta_, p_.n_post * sizeof(float),
+                          cudaMemcpyDeviceToHost));
+    return t;
+}
+
+void Network::set_theta(const std::vector<float>& theta) {
+    CUDA_CHECK(cudaMemcpy(d_theta_, theta.data(), p_.n_post * sizeof(float),
+                          cudaMemcpyHostToDevice));
+}
+
 void Network::set_rstdp_mode(bool on, float elig_decay, float lr) {
     rstdp_mode_ = on; elig_decay_ = elig_decay; lr_ = lr;
 }
