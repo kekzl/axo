@@ -1791,16 +1791,16 @@ static int run_phaseK() {
 // Aus den bisherigen Einzel-Phasen wird EIN Wesen mit durchgehender Biografie.
 // ===========================================================================
 
-struct LifeMeta { long age = 0, total_meals = 0, sessions = 0; };
+struct LifeMeta { long age = 0, total_meals = 0, sessions = 0; float energy = 100.0f; };
 
 static LifeMeta load_meta(const std::string& path) {
     LifeMeta m; std::ifstream f(path);
-    if (f) f >> m.age >> m.total_meals >> m.sessions;
+    if (f) { f >> m.age >> m.total_meals >> m.sessions; f >> m.energy; }  // energy optional
     return m;
 }
 static void save_meta(const std::string& path, const LifeMeta& m) {
     std::ofstream f(path);
-    f << m.age << " " << m.total_meals << " " << m.sessions << "\n";
+    f << m.age << " " << m.total_meals << " " << m.sessions << " " << m.energy << "\n";
 }
 // Laedt Gewichte (Format wie write_weights: 2x int32-Header + float32). false = nicht da.
 static bool load_brain(Network& brain, const std::string& path, int n_post, int n_pre) {
@@ -1810,6 +1810,46 @@ static bool load_brain(Network& brain, const std::string& path, int n_post, int 
     std::vector<float> Wt((size_t)n_post * n_pre);
     f.read(reinterpret_cast<char*>(Wt.data()), Wt.size() * sizeof(float));
     brain.set_weights(Wt); return true;
+}
+
+// Eine Trieb-Lebensphase: das Wesen lebt mit Energie/Hunger. Hunger macht das Futter
+// reizvoll (incentive salience skaliert die Sicht); satt -> ruht, hungrig -> jagt.
+// Motor adaptiert langsam weiter. Aktualisiert energy; liefert Mahlzeiten (hungrig/satt).
+static long live_session_drive(Network& sx, Network& sy, Network& motor, World& w,
+        unsigned long long& rng, int RW, int RH, int A, int present_steps, float on_hz,
+        int n_steps, float& energy, float Emax, int food_timeout,
+        const std::vector<float>& zx, const std::vector<float>& zy,
+        long& hungry_meals, long& sated_meals) {
+    const float metab = 1.0f, restore = 30.0f, floor = 0.1f;
+    long meals = 0; int since = 0;
+    motor.set_rstdp_mode(true, 0.95f, 0.01f);
+    for (int t = 0; t < n_steps; ++t) {
+        float hunger = 1.0f - energy/Emax; if (hunger < 0) hunger = 0;
+        float sal = floor + (1.0f-floor)*hunger;             // satt -> Sicht "dunkel"
+        auto xin = axis_marginal(w.fx-w.px, w.W-1, RW, on_hz);
+        auto yin = axis_marginal(w.fy-w.py, w.H-1, RH, on_hz);
+        for (auto& v : xin) v *= sal; for (auto& v : yin) v *= sal;
+        motor.clear_eligibility(); std::vector<long> cnt(A, 0);
+        for (int s = 0; s < present_steps; ++s) {
+            sx.step_with_rates(xin,false); sy.step_with_rates(yin,false);
+            motor.step_with_pre_spikes(cat_spikes(sx.post_spikes(), sy.post_spikes()), true);
+            auto sp = motor.post_spikes(); for (int a=0;a<A;++a) cnt[a] += sp[a];
+        }
+        int action = 0; for (int a=1;a<A;++a) if (cnt[a]>cnt[action]) action = a;
+        int od = j_manhattan(w); j_move(w, action); int nd = j_manhattan(w);
+        bool ate = (w.px==w.fx&&w.py==w.fy); bool hungry = hunger > 0.5f;
+        motor.apply_reward((nd<od)?1.0f:-1.0f); motor.normalize();
+        for (int s=0;s<3;++s){ sx.step_with_rates(zx,false); sy.step_with_rates(zy,false);
+            motor.step_with_pre_spikes(cat_spikes(sx.post_spikes(),sy.post_spikes()),false); }
+        energy -= metab;
+        if (ate || ++since > food_timeout) {
+            if (ate) { energy += restore; if (energy>Emax) energy=Emax; ++meals;
+                       if (hungry) ++hungry_meals; else ++sated_meals; }
+            do { w.fx=j_rng(rng,w.W); w.fy=j_rng(rng,w.H); } while (w.fx==w.px&&w.fy==w.py); since = 0;
+        }
+        if (energy <= 0.0f) energy = Emax*0.5f;              // gerettet (sonst tot)
+    }
+    return meals;
 }
 
 static int run_live() {
@@ -1832,6 +1872,7 @@ static int run_live() {
     bool born = !load_brain(motor, mop, A, Mx+My);
     unsigned long long rng = 0x1234ull + (unsigned long long)(m.sessions + 1) * 0x9E3779B97F4A7C15ull;
 
+    const float Emax = 100.0f;
     if (born) {
         sx.set_weights(init_weights(Mx, RW, 0.1f, 0.2f)); sx.normalize();
         sy.set_weights(init_weights(My, RH, 0.1f, 0.2f)); sy.normalize();
@@ -1840,26 +1881,32 @@ static int run_live() {
         World wv{W,H, j_rng(rng,W),j_rng(rng,H), j_rng(rng,W),j_rng(rng,H)};
         while (wv.fx==wv.px&&wv.fy==wv.py){ wv.fx=j_rng(rng,W); wv.fy=j_rng(rng,H); }
         pretrain_2axis(sx, sy, wv, rng, RW, RH, A, present_steps, on_hz, pretrain, food_timeout, zx, zy);
-        std::printf("  (kritische Periode: das Sehen hat sich entwickelt — zwei Ortszell-Karten)\n");
+        // Zweite kritische Periode: die Jagd-Fertigkeit (volle Salienz, vor dem Trieb).
+        forage_2axis(sx, sy, motor, wv, rng, RW, RH, A, present_steps, on_hz, 6000,
+                     /*learn=*/true, food_timeout, 0.03f, zx, zy);
+        m.energy = Emax;
+        std::printf("  (kritische Perioden: Sehen UND Jagen haben sich entwickelt)\n");
     } else {
         load_brain(sx, sxp, Mx, RW);
         load_brain(sy, syp, My, RH);
-        std::printf("*** Das Wesen erwacht — Alter %ld Schritte, %ld Lebensphasen, %ld Mahlzeiten gesamt. ***\n",
-                    m.age, m.sessions, m.total_meals);
+        std::printf("*** Das Wesen erwacht — Alter %ld Schritte, %ld Phasen, %ld Mahlzeiten, "
+                    "Energie %.0f (%s). ***\n", m.age, m.sessions, m.total_meals, m.energy,
+                    m.energy < Emax*0.5f ? "hungrig" : "satt");
     }
 
-    // Wie gut sieht & jagt es schon (beim Erwachen, ohne zu lernen)?
+    // Wie gut sieht & jagt es (beim Erwachen, ohne zu lernen)?
     World wp{W,H, j_rng(rng,W),j_rng(rng,H), j_rng(rng,W),j_rng(rng,H)};
     while (wp.fx==wp.px&&wp.fy==wp.py){ wp.fx=j_rng(rng,W); wp.fy=j_rng(rng,H); }
     long wake = forage_2axis(sx, sy, motor, wp, rng, RW, RH, A, present_steps, on_hz, 3000,
                              /*learn=*/false, food_timeout, 0.0f, zx, zy);
-    std::printf("  Beim Erwachen sieht & jagt es: %ld Futter/3000 (Neugeborenes ~ Zufall).\n", wake);
+    std::printf("  Koennen beim Erwachen: %ld Futter/3000 (Vollgas).\n", wake);
 
-    // Leben & lernen: Sicht eingefroren (Entwicklung abgeschlossen), Motor lernt weiter.
+    // Trieb-Lebensphase: lebt aus Hunger — jagt wenn hungrig, ruht wenn satt.
     World w{W,H, j_rng(rng,W),j_rng(rng,H), j_rng(rng,W),j_rng(rng,H)};
     while (w.fx==w.px&&w.fy==w.py){ w.fx=j_rng(rng,W); w.fy=j_rng(rng,H); }
-    long meals = forage_2axis(sx, sy, motor, w, rng, RW, RH, A, present_steps, on_hz, session_steps,
-                              /*learn=*/true, food_timeout, /*lr=*/0.03f, zx, zy);
+    long hm=0, sm=0;
+    long meals = live_session_drive(sx, sy, motor, w, rng, RW, RH, A, present_steps, on_hz,
+                                    session_steps, m.energy, Emax, food_timeout, zx, zy, hm, sm);
 
     m.age += session_steps; m.total_meals += meals; ++m.sessions;
     write_weights(sxp, sx.get_weights(), Mx, RW);
@@ -1867,9 +1914,10 @@ static int run_live() {
     write_weights(mop, motor.get_weights(), A, Mx+My);
     save_meta(meta_path, m);
 
-    std::printf("  Diese Lebensphase: %ld Mahlzeiten (Rate %.0f/3000) — es lernt weiter.\n",
-                meals, 3000.0 * meals / session_steps);
-    std::printf("*** Das Wesen schlaeft. Gesamtalter %ld Schritte / %ld Phasen. Zustand gesichert -> being/ ***\n",
+    std::printf("  Diese Lebensphase: %ld Mahlzeiten (%ld hungrig, %ld satt) — gelebt aus Hunger.\n",
+                meals, hm, sm);
+    std::printf("*** Das Wesen schlaeft mit Energie %.0f (%s). Gesamtalter %ld / %ld Phasen. "
+                "Gesichert -> being/ ***\n", m.energy, m.energy < Emax*0.5f ? "hungrig" : "satt",
                 m.age, m.sessions);
     return 0;
 }
