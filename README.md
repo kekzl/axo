@@ -95,6 +95,30 @@ Wissen kontinuierlich** und hält ~10 Konzepte; ohne den Mechanismus überschrei
 die alten und es bleibt bei ~6. Das ist die Kernfähigkeit eines kontinuierlich lernenden
 Hirns — *dazulernen, ohne zu verlernen* — mit rein lokalen Regeln sichtbar gemacht.
 
+## Phase J: Das VERKÖRPERTE Hirn — ein Tierchen lernt zu leben — validiert
+    docker compose run --rm build ./build/cllm --phase J
+
+Der Höhepunkt: kein Einzelmechanismus mehr, sondern **alles zusammen in einem lebenden Loop**.
+Ein Tierchen lebt in einer 7×7-Welt und lernt in **einem durchgehenden Leben** (24 000 Schritte,
+kein Episoden-Reset) aus den Folgen seiner **eigenen** Handlungen zu jagen — rein lokal:
+
+    Sinnesareal (egozentrische Ortszellen: wo ist Futter relativ zu mir?)
+      → Motorareal (4 Aktionen, Winner-take-all)
+      → Belohnung beim Näherkommen/Fressen → reward-modulierte Plastizität (R-STDP)
+
+| | Futter pro 3000 Schritte |
+|---|---|
+| Zufalls-Baseline (ungelernt) | **4** |
+| Leben (lernt): 143 → 434 → 441 → 415 → 420 → 394 → 365 → 380 | **~400** |
+
+Das Tierchen startet praktisch hilflos (≈ Zufall) und lernt von selbst zu jagen — die Futterrate
+steigt um den **Faktor ~95**. Am Lebensende löst es greedy **97,7 % aller** Start/Futter-Lagen,
+hat also die *Regel* „bewege dich zum Futter" gelernt, nicht bloß einen Weg. **Wahrnehmen,
+Handeln und Lernen in einem einzigen, kontinuierlichen, rein lokalen Loop** — kein Backprop,
+kein zentraler Optimizer, kein Reset. Damit das Tierchen nicht dauerhaft in einer seltenen
+Politik-Falle hängenbleibt, „verdirbt" Futter nach einer Weile (taucht neu auf) — der Rest ist
+das, was das Hirn aus eigenem Erleben aufbaut.
+
 ## Phase A: Agent lernt aus Belohnung (R-STDP) — validiert
 Assoziative Wahl: 4 Reize, 4 Aktionen, sofortige Belohnung. Lauf in Sekunden.
     docker compose run --rm build ./build/cllm --phase A

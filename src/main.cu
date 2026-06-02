@@ -1465,7 +1465,168 @@ static int run_phaseI() {
     return win ? 0 : 2;
 }
 
+// ===========================================================================
+// Phase J: Das VERKÖRPERTE Hirn — ein Tierchen lebt in einer 2D-Welt und lernt
+// kontinuierlich aus den Folgen seiner eigenen Handlungen. EIN durchgehendes
+// Leben (kein Episoden-Reset): wahrnehmen -> handeln -> Belohnung -> anpassen,
+// rein lokal (R-STDP, Eligibility-Traces + Dopamin). Es synthetisiert die
+// einzelnen Fähigkeiten zu einem lebenden Loop:
+//   Sinnesareal (egozentrische Ortszellen: wo ist das Futter relativ zu mir?)
+//   -> Motorareal (4 Aktionen, Winner-take-all)
+//   -> Belohnung beim Naeherkommen/Fressen -> reward-modulierte Plastizitaet.
+// Beweis, dass es von SELBST lernt: die Futterrate steigt ueber die Lebenszeit
+// von zufaellig auf zielgerichtet; am Ende loest es ~alle Start/Futter-Lagen.
+// ===========================================================================
+
+struct World { int W, H, px, py, fx, fy; };
+
+static int j_iabs(int v) { return v < 0 ? -v : v; }
+static int j_manhattan(const World& w) { return j_iabs(w.fx-w.px) + j_iabs(w.fy-w.py); }
+static int j_rng(unsigned long long& s, int n) {
+    s = s * 6364136223846793005ull + 1442695040888963407ull;
+    return (int)((s >> 33) % (unsigned)n);
+}
+static void j_move(World& w, int a) {            // 0=N,1=O,2=S,3=W
+    if (a == 0 && w.py > 0)        --w.py;
+    else if (a == 1 && w.px < w.W-1) ++w.px;
+    else if (a == 2 && w.py < w.H-1) ++w.py;
+    else if (a == 3 && w.px > 0)     --w.px;
+}
+// Egozentrische Wahrnehmung: relative Futterrichtung (dx,dy) als Ortszell-Raten.
+// Aktive Zelle + Nachbarn (Verschmierung -> Generalisierung). Translationsinvariant.
+static std::vector<float> j_sense(const World& w, int nx, int ny, float on_hz) {
+    std::vector<float> r(nx + ny, 0.0f);
+    int dx = (w.fx - w.px) + (w.W - 1);          // -> [0, 2W-2]
+    int dy = (w.fy - w.py) + (w.H - 1);
+    for (int o = -1; o <= 1; ++o) {
+        int ix = dx + o; if (ix >= 0 && ix < nx) r[ix] = on_hz;
+        int iy = dy + o; if (iy >= 0 && iy < ny) r[nx + iy] = on_hz;
+    }
+    return r;
+}
+// Ein Wahrnehmungs-Handlungs-Schritt: liefert die gewaehlte Aktion (greedy/WTA).
+static int j_act(Network& brain, const std::vector<float>& obs, int A, int present_steps,
+                 bool learn) {
+    if (learn) brain.clear_eligibility();
+    std::vector<long> cnt(A, 0);
+    for (int s = 0; s < present_steps; ++s) {
+        brain.step_with_rates(obs, learn);
+        auto sp = brain.post_spikes();
+        for (int a = 0; a < A; ++a) cnt[a] += sp[a];
+    }
+    int action = 0; for (int a = 1; a < A; ++a) if (cnt[a] > cnt[action]) action = a;
+    return action;
+}
+
+// Lebt n_steps in der Welt und zaehlt Mahlzeiten. learn=true -> R-STDP mit
+// Reward-Shaping (naeher = +1). Futter "verdirbt" nach food_timeout Schritten ohne
+// Erfolg und taucht neu auf -> das Tierchen kann nicht dauerhaft in einer Lage
+// gefangen bleiben (sonst verzerrt eine seltene Politik-Falle die Futterrate).
+static long j_forage(Network& brain, World& w, unsigned long long& rng, int nx, int ny,
+                     int A, int present_steps, float on_hz, int n_steps, bool learn,
+                     int food_timeout, float lr, const std::vector<float>& zero) {
+    long meals = 0; int since = 0;
+    if (learn) brain.set_rstdp_mode(true, 0.95f, lr);
+    for (int t = 0; t < n_steps; ++t) {
+        int action = j_act(brain, j_sense(w, nx, ny, on_hz), A, present_steps, learn);
+        int old_d = j_manhattan(w);
+        j_move(w, action);
+        bool ate = (w.px==w.fx && w.py==w.fy);
+        if (learn) {
+            float reward = ate ? 1.0f : (j_manhattan(w) < old_d ? 1.0f : -1.0f);
+            brain.apply_reward(reward); brain.normalize();
+            for (int s = 0; s < 3; ++s) brain.step_with_rates(zero, false);
+        }
+        if (ate || ++since > food_timeout) {
+            if (ate) ++meals;
+            do { w.fx=j_rng(rng,w.W); w.fy=j_rng(rng,w.H); } while (w.fx==w.px && w.fy==w.py);
+            since = 0;
+        }
+    }
+    return meals;
+}
+
+static int run_phaseJ() {
+    const int W = 7, H = 7, A = 4;
+    const int nx = 2*W - 1, ny = 2*H - 1, N = nx + ny;
+    const int present_steps = 20, lifetime = 24000, window = 3000;
+    const float on_hz = 150.0f;
+
+    NetParams np;
+    np.n_pre = N; np.n_post = A;
+    np.w_inh = 0.6f; np.w_norm = 0.2f * N;            // WTA-Motorik (wie Phase A)
+    np.lif.v_thresh = 0.15f; np.lif.theta_plus = 0.0f;
+    np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.015f; np.stdp.w_max = 1.0f;
+    Network brain(np);
+    brain.set_weights(init_weights(A, N, 0.15f, 0.1f)); brain.normalize();
+
+    std::vector<float> zero(N, 0.0f);
+    const int food_timeout = 3*(W+H);
+    unsigned long long rng = 0xBEEF1234ull;
+
+    std::printf("=== Phase J: das verkoerperte Hirn — ein Tierchen lernt zu LEBEN ===\n");
+    std::printf("Welt %dx%d, 4 Aktionen, EIN durchgehendes Leben (%d Schritte), rein lokal (R-STDP).\n\n",
+                W, H, lifetime);
+
+    // Zufalls-Baseline: ungelerntes Hirn (Anfangsgewichte), kein Lernen.
+    World wb{W,H, j_rng(rng,W), j_rng(rng,H), j_rng(rng,W), j_rng(rng,H)};
+    while (wb.fx==wb.px && wb.fy==wb.py) { wb.fx=j_rng(rng,W); wb.fy=j_rng(rng,H); }
+    long baseline = j_forage(brain, wb, rng, nx, ny, A, present_steps, on_hz, window,
+                             /*learn=*/false, food_timeout, 0.0f, zero);
+    std::printf("Zufalls-Baseline (ungelernt):  %ld Futter pro %d Schritte\n\n", baseline, window);
+
+    // Leben: lernt kontinuierlich aus eigener Erfahrung, Futterrate je Lebensphase.
+    std::printf("Lebensphase (Schritt)   Futter pro %d Schritte   (steigt = lernt zu jagen)\n", window);
+    World w{W,H, j_rng(rng,W), j_rng(rng,H), j_rng(rng,W), j_rng(rng,H)};
+    while (w.fx==w.px && w.fy==w.py) { w.fx=j_rng(rng,W); w.fy=j_rng(rng,H); }
+    std::vector<long> rate_curve;
+    for (int wi = 0; wi < lifetime/window; ++wi) {
+        long m = j_forage(brain, w, rng, nx, ny, A, present_steps, on_hz, window,
+                          /*learn=*/true, food_timeout, /*lr=*/0.03f, zero);
+        rate_curve.push_back(m);
+        std::printf("  %6d                %ld\n", (wi+1)*window, m);
+    }
+
+    // Beweis der Generalisierung: greedy (kein Lernen) ueber ALLE Start/Futter-Lagen.
+    int solved = 0, total = 0, maxsteps = 2*(W+H);
+    for (int sx = 0; sx < W; ++sx) for (int sy = 0; sy < H; ++sy)
+    for (int fx = 0; fx < W; ++fx) for (int fy = 0; fy < H; ++fy) {
+        if (sx==fx && sy==fy) continue;
+        World e{W,H,sx,sy,fx,fy}; bool reached = false;
+        for (int st = 0; st < maxsteps && !reached; ++st) {
+            int a = j_act(brain, j_sense(e, nx, ny, on_hz), A, present_steps, false);
+            j_move(e, a);
+            if (e.px==e.fx && e.py==e.fy) reached = true;
+        }
+        ++total; if (reached) ++solved;
+    }
+
+    // Endwert robust: Mittel der letzten 3 Lebensphasen.
+    double late = 0; { int n=(int)rate_curve.size(), m=n<3?n:3; long s=0;
+        for (int i=n-m;i<n;++i) s+=rate_curve[i]; late = m? (double)s/m : 0; }
+    std::printf("\nFutterrate: Zufall %ld -> gelernt %.0f pro %d Schritte (Faktor %.1fx)\n",
+                baseline, late, window, baseline>0 ? late/baseline : 0.0);
+    std::printf("Generalisierung (greedy, alle Lagen): %d/%d geloest (%.1f%%)\n",
+                solved, total, 100.0*solved/total);
+    bool win = (late >= baseline*1.5 + 1) && (solved >= total*9/10);
+    if (win)
+        std::printf(
+            ">>> VERKOERPERTES HIRN: das Tierchen hat in EINEM durchgehenden Leben aus eigener\n"
+            "    Erfahrung gelernt zu jagen — die Futterrate stieg vom Zufall (%ld) auf %.0f, und\n"
+            "    greedy loest es %.0f%% aller Lagen. Wahrnehmen + Handeln + Lernen in einem\n"
+            "    lebenden, rein lokalen Loop (R-STDP, kein Backprop, kein Reset).\n",
+            baseline, late, 100.0*solved/total);
+    else
+        std::printf(">>> (noch kein klares Lernen ueber die Lebenszeit — Tuning offen)\n");
+    return win ? 0 : 2;
+}
+
 int main(int argc, char** argv) {
+    // Sonderbehandlung für --phase J (verkörpertes Hirn, 2D-Leben)
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "J") == 0) return run_phaseJ();
+
     // Sonderbehandlung für --phase I (kontinuierliches Lernen / Wissen erweitern)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
