@@ -2692,28 +2692,37 @@ static std::vector<float> s_sym_input(int sym,int K,int B,float on_hz,unsigned l
         for(int i=0;i<B;++i){ double p=act?0.85:0.06; if(s_rnd(rng)<p) r[(size_t)blk*B+i]=on_hz; } }
     return r;
 }
+// Token via REZEPTIVFELD-Match (argmax_j w_j . input): die Felder entstehen per Spiking-STDP
+// (emergent), das Auslesen ist ein deterministischer labeled-line-Template-Match — KEINE theta-
+// /Spiking-Instabilitaet im Fenster. Das knackt das >2-Moden-Clustering (s. Phase T).
+static int s_gwin_w(const std::vector<float>& W,int Sg,int n_pre,const std::vector<float>& in){
+    int best=0; double bv=-1e18;
+    for(int j=0;j<Sg;++j){ double s=0; const float* wr=&W[(size_t)j*n_pre];
+        for(int i=0;i<n_pre;++i) s+=(double)wr[i]*in[i]; if(s>bv){bv=s;best=j;} }
+    return best;
+}
 static int run_phaseT(){
-    const int K=2, B=8, R=K*B, S=6, window=20; const float on_hz=150.0f;
+    const int K=3, B=8, R=K*B, S=4*K, window=20; const float on_hz=150.0f;  // K=3 sauber; K>=4 offen
     std::printf("=== Phase T: SEQUENZEN (Stufe 4) ===\n");
-    std::printf("go = (Sequenz ist genau A->B) — wahr nur fuer s1=A UND s2=B (in DIESER Reihenfolge).\n");
-    std::printf("Metrik: M1 Sequenz-Agent hoch, M2 > gedaechtnislos (nur s2), M3 > Beutel (ungeordnet).\n\n");
+    std::printf("go = (Symbol2 == Nachfolger(Symbol1)), Zyklus A->B->C->A — haengt von beiden Symbolen\n");
+    std::printf("UND der Reihenfolge ab. Token via Rezeptivfeld-Match (robust fuer >2 Moden).\n\n");
 
-    // Symbol-Areal unueberwacht (wie Phase S: STDP+WTA+abklingende Habituation; 2 Moden -> sauber).
+    // Symbol-Areal unueberwacht (Spiking-STDP+WTA+abklingende Habituation formt die Felder).
     Network sym(s_grp_params(R,S)); sym.set_weights(init_weights(S,R,0.1f,0.2f)); sym.normalize();
     std::vector<float> zR(R,0.0f); unsigned long long rng=0x7E9ull;
-    for(int t=0;t<12000;++t){ int s=(int)(s_rnd(rng)*K)%K; auto in=s_sym_input(s,K,B,on_hz,rng);
+    for(int t=0;t<6000*K;++t){ int s=(int)(s_rnd(rng)*K)%K; auto in=s_sym_input(s,K,B,on_hz,rng);
         for(int w=0;w<window;++w) sym.step_with_rates(in,true); sym.normalize();
         for(int w=0;w<3;++w) sym.step_with_rates(zR,false); }
-    sym.set_theta(std::vector<float>(S,0.0f));
+    auto Wsym = sym.get_weights();                       // Auslesen ueber die gelernten Felder
 
     // Symbol-Reinheit (tok->Symbol) — Labels nur zur Auswertung.
     std::vector<std::vector<long>> sc(S,std::vector<long>(K,0)); unsigned long long er=0xE7A1ull;
     for(int t=0;t<600;++t){ int s=(int)(s_rnd(er)*K)%K; auto in=s_sym_input(s,K,B,on_hz,er);
-        sc[s_gwin(sym,in,S,window,zR)][s]++; }
-    double spur=0; for(int j=0;j<S;++j){ long m=0,tt=0; for(int c=0;c<K;++c){ m=std::max(m,sc[j][c]); tt+=sc[j][c]; } spur+=m; }
+        sc[s_gwin_w(Wsym,S,R,in)][s]++; }
+    double spur=0; for(int j=0;j<S;++j){ long m=0; for(int c=0;c<K;++c) m=std::max(m,sc[j][c]); spur+=m; }
     spur/=600.0; std::printf("Symbol-Reinheit (tok->Symbol)=%.2f\n", spur);
 
-    auto tok=[&](int s,unsigned long long& r){ auto in=s_sym_input(s,K,B,on_hz,r); return s_gwin(sym,in,S,window,zR); };
+    auto tok=[&](int s,unsigned long long& r){ auto in=s_sym_input(s,K,B,on_hz,r); return s_gwin_w(Wsym,S,R,in); };
     // mode 0=geordnet [tok1|tok2], 1=gedaechtnislos (nur tok2), 2=Beutel (tok1+tok2 ohne Reihenfolge)
     auto run=[&](int mode,int n_train,int n_eval,unsigned long long seed)->double{
         int dim=(mode==0)?S*S:S; LinReadout rd(2,dim);
@@ -2722,10 +2731,10 @@ static int run_phaseT(){
             if(mode==0) v[t1*S+t2]=1.0f; else if(mode==1) v[t2]=1.0f; else { v[t1]+=1.0f; v[t2]+=1.0f; } return v; };
         unsigned long long r=seed;
         for(int t=0;t<n_train;++t){ int s1=(int)(s_rnd(r)*K)%K, s2=(int)(s_rnd(r)*K)%K;
-            auto in=build(s1,s2,r); rd.train(in,(s1==0&&s2==1)?1:0,0.1f); }
+            auto in=build(s1,s2,r); rd.train(in,(s2==(s1+1)%K)?1:0,0.1f); }
         r=seed^0xBEEFull; long ok=0;
         for(int t=0;t<n_eval;++t){ int s1=(int)(s_rnd(r)*K)%K, s2=(int)(s_rnd(r)*K)%K;
-            auto in=build(s1,s2,r); if(rd.predict(in)==((s1==0&&s2==1)?1:0))++ok; }
+            auto in=build(s1,s2,r); if(rd.predict(in)==((s2==(s1+1)%K)?1:0))++ok; }
         return (double)ok/n_eval; };
     double a_seq=run(0,6000,900,0xA11ull), a_mem=run(1,6000,900,0xA11ull), a_bag=run(2,6000,900,0xA11ull);
     std::printf("Korrektrate  Sequenz(geordnet)=%.2f  gedaechtnislos=%.2f  Beutel(ungeordnet)=%.2f\n\n",

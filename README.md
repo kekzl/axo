@@ -239,27 +239,32 @@ wie Phase I), und die Aktionsauswahl braucht den **raten-basierten `LinReadout`*
 ## Phase T: Sequenzen (Stufe 4) — validiert
     docker compose run --rm build ./build/cllm --phase T
 
-Vom *einzelnen* Symbol (Stufe 3) zur **zeitlichen Sequenz**. Aufgabe: zwei Symbole nacheinander;
-`go = (Sequenz ist genau A→B)` — wahr **nur** wenn das erste A *und* das zweite B ist. Das hängt
-von **beiden** Symbolen **und ihrer Reihenfolge** ab.
+Vom *einzelnen* Symbol (Stufe 3) zur **zeitlichen Sequenz**. Aufgabe über **3 Symbole** {A,B,C}:
+`go = (Symbol2 == Nachfolger(Symbol1))` im Zyklus A→B→C→A. Das hängt von **beiden** Symbolen **und
+ihrer Reihenfolge** ab (z.B. `AB` → go, `BA` → nein).
 
 | Agent | sieht | Korrektrate |
 |-------|-------|-------------|
-| **Sequenz** (geordnetes Token `[tok1·S+tok2]`) | beide Symbole + Reihenfolge | **1.00** ✓ |
-| gedächtnislos | nur das zweite Symbol | 0.77 |
-| Beutel | beide Symbole, *ohne* Reihenfolge | 0.77 |
+| **Sequenz** (geordnetes Token `[tok1·S+tok2]`) | beide Symbole + Reihenfolge | **0.99** ✓ |
+| gedächtnislos | nur das zweite Symbol | 0.46 |
+| Beutel | beide Symbole, *ohne* Reihenfolge | 0.53 |
 
-**Bestanden — und beide Ablationen zählen:** Der Sequenz-Agent löst die Regel perfekt (1.00),
-während beide Kontrollen am trivialen „immer-nein"-Wert (0.77, da `go` nur ¼ der Sequenzen) kleben:
-- der **gedächtnislose** Agent kann `AB` nicht von `BB` unterscheiden → er braucht das **Gedächtnis**
-  an das erste Symbol;
-- der **Beutel**-Agent kann `AB` nicht von `BA` unterscheiden → er braucht die **Reihenfolge**.
+**Bestanden — und beide Ablationen zählen:** Der Sequenz-Agent löst die Regel (0.99), während beide
+Kontrollen klar scheitern (sogar unter den trivialen Basiswert): der **gedächtnislose** Agent braucht
+das **Gedächtnis** an das erste Symbol, der **Beutel**-Agent die **Reihenfolge**.
 
-Die Symbol-Erkennung emergiert sauber unüberwacht (Reinheit **1.00**, das validierte Phase-S-Areal).
-**Ehrlich zur Reichweite:** wie in Phase S ist die *Bindung* der zwei Zeitschritte zu einem geordneten
-Token ein **geliefertes Zeit-Slotting** (Register „erst/dann") — derselbe Entwirren-Bias über die Zeit
-statt über Merkmale. (3-Symbol-Alphabet: das unüberwachte Clustern von 3 Moden war noch zu flaky —
-mit 2 Symbolen sauber; mehr Symbole ist offene Tuning-Arbeit am Spiking-Clustering.)
+**Der Schlüssel, der >2 Symbole knackte (Reinheit 0.64 → 0.99):** Lernen und Auslesen **trennen**.
+Die Rezeptivfelder entstehen per Spiking-STDP+WTA+Habituation (emergent), aber das **Auslesen** des
+Tokens läuft über einen **deterministischen Template-Match** (`argmax_j w_j·input` über die gelernten
+Felder), *nicht* über ein spikendes argmax — letzteres wird durch die im Fenster akkumulierende
+Habituation destabilisiert, was bei >2 Moden zusammenbricht. Mit der Entkopplung (+ Zellen ~4·K)
+clustert das Areal 3 Moden sauber (Reinheit **0.99**).
+
+**Ehrlich zur Reichweite:** Die *Bindung* der zwei Zeitschritte zu einem geordneten Token ist
+geliefertes **Zeit-Slotting** (Register „erst/dann", wie das Merkmals-Slotting in S). Und: **K=4+
+degradiert noch** (Reinheit ~0.67–0.71 selbst mit mehr Zellen) — das Coverage-Problem der kompetitiven
+Cluster-Bildung wächst mit K; K≥4 sauber zu bekommen (Init-Seeding / Conscience-Tuning) ist offene
+Arbeit. Belegt: **K=2 und K=3 sauber, K≥4 offen.**
 
 ## Phase L: Innere Triebe — das Wesen handelt aus eigenem Antrieb — validiert
     docker compose run --rm build ./build/cllm --phase L
