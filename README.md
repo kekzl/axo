@@ -236,6 +236,36 @@ ist. Erst die Separierbarkeits-Messung deckt auf, was wirklich gelernt wurde; ei
 verrauschte Zahl kann in die Irre führen. Zusammen mit Phase F/G ist „echtes Tiefenlernen" bei
 **einer** gelernten Schicht erreicht; **mehrschichtig** bleibt die offene Forschungswand.
 
+## Phase Pc: Kompositionelle Tiefe — die Wand präzise lokalisiert
+    docker compose run --rm build ./build/cllm --phase Pc
+
+Statt die Mehrschicht-Wand (Phase P) nur zu konstatieren, **zerlegen** wir die Aufgabe nach ihrer
+Struktur: `Parität-4 = XOR(XOR(b0,b1), XOR(b2,b3))`. Zwei XOR-**Module** (je ein Phase-F-XOR-Netz
+auf *einem* Bit-Paar) plus ein spikender **Kombinierer** — dieselbe „entwirren statt monolithisch"-
+Lehre wie beim Sehen (Phase K). Die Zerlegung (Paarung + Sub-Ziele) ist der *gelieferte* induktive
+Bias, genau wie die x/y-Achsen beim Sehen.
+
+| Stufe | Mass (Trennbarkeit) |
+|-------|----------------------|
+| Modul A (XOR b0,b1) / Modul B (XOR b2,b3) | **4/4** / **4/4** |
+| Kombinierer A) über **verteilten** Code `[codeA\|codeB]` | **6/16** (= Monolith, scheitert) |
+| Kombinierer B) über saubere **Modul-Entscheidung** (1 Bit) | **13/16** (knackt es) |
+
+**Die präzise Diagnose** (der eigentliche Ertrag): Die „Tiefe-Wand" ist **nicht** „das spikende
+Substrat kann keine Tiefe". Sie ist **„XOR über verteilte/mehrdeutige Codes"**:
+- Die Module lösen ihr Teilstück sauber (4/4). Die Zerlegung trägt.
+- Stellt man die zwei *verteilten* Codes nur nebeneinander, scheitert der Kombinierer (6/16) —
+  exakt wie der Monolith. `xorA=0` wird von **zwei** verschiedenen codeA-Mustern dargestellt
+  (degeneriert); FA auf **einer** spikenden Schicht bildet die Konjunktionen darüber nicht aus.
+- Setzt man dazwischen einen **quantisierten Entscheidungs-Relais** (das Modul *entscheidet*, gibt
+  1 Bit weiter), wird der Kombinierer wieder ein sauberes 2-Bit-XOR und löst die Parität (13/16).
+
+**Lehre:** kompositionelle Tiefe **funktioniert** im lokalen spikenden Lernen — sie braucht
+(a) eine der Aufgabe entsprechende Struktur *und* (b) ein **quantisiertes Signal zwischen den
+Arealen** (wie labeled-line-Spikes im Gehirn), nicht den rohen verteilten Code. (13/16, nicht 16/16:
+die Modul-Online-Readouts liefern gelegentlich ein falsches Relais-Bit — Label-Rauschen; der Sprung
+6→13 ist dennoch eindeutig.)
+
 ## Phase M: Emergente Neugier via Habituation (Stufe 2) — validiert
     docker compose run --rm build ./build/cllm --phase M
 

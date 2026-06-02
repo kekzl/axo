@@ -2300,11 +2300,154 @@ static int run_phaseP() {
     return 0;
 }
 
+// ===== Phase Pc: KOMPOSITIONELLE Tiefe =====================================
+// Paritaet-4 = XOR(XOR(b0,b1), XOR(b2,b3)). Statt eine monolithische 2. Schicht
+// den verschraenkten Code entwirren zu lassen (Phase P: scheitert, 6/16), liefern
+// wir die STRUKTUR: zwei XOR-Module (je ein Phase-F-XOR-Netz auf EINEM Bit-Paar) +
+// ein spikender Kombinierer. Jedes Teilstueck ist ein loesbares 2-Bit-XOR. Dieselbe
+// Lehre wie das Achsen-Entwirren beim Sehen (Phase K): nicht das verschraenkte Ganze
+// einer generischen Schicht aufbuerden, sondern in lokal loesbare Stuecke zerlegen.
+
+// Kombinierer schichtweise (FA) trainieren: Eingang = [codeA | codeB] der zwei Module.
+static void pc_train(Network& gA, Network& gB, Network& comb, LinReadout& read,
+                     int Mper, int Hg, int H2, int present, int rest, float on_hz,
+                     int n_train, float lr_h, float lr_o) {
+    int K=2; std::vector<float> zG((size_t)2*2*Mper,0.0f), zC((size_t)2*Hg,0.0f);
+    auto B=make_feedback(H2,K); unsigned long long o=88172645463325252ull;
+    for (int s=0;s<n_train;++s){ o=o*6364136223846793005ull+1442695040888963407ull;
+        int b=(int)((o>>33)%16u); int pa=b&3, pb=(b>>2)&3;
+        auto cA=hidden_rates(gA,parity_input(pa,2,Mper,on_hz),Hg,present,rest,zG,false);
+        auto cB=hidden_rates(gB,parity_input(pb,2,Mper,on_hz),Hg,present,rest,zG,false);
+        std::vector<float> cin((size_t)2*Hg);
+        for(int j=0;j<Hg;++j){ cin[j]=cA[j]*on_hz; cin[Hg+j]=cB[j]*on_hz; }
+        comb.set_rstdp_mode(true,0.95f, lr_h/(1.0f+s/4000.0f)); comb.clear_eligibility();
+        auto r2=hidden_rates(comb,cin,H2,present,rest,zC,true);
+        auto e=read.train(r2,parity_of(b,4),lr_o);
+        std::vector<float> d(H2,0.0f); for(int j=0;j<H2;++j){float dd=0;for(int k=0;k<K;++k)dd+=B[(size_t)j*K+k]*e[k];d[j]=dd;}
+        comb.apply_reward_vec(d); comb.normalize(); }
+}
+// Separierbarkeit des Kombinierer-Codes ueber alle 16 Kombis.
+static int pc_measure(Network& gA, Network& gB, Network& comb, int Mper, int Hg, int H2,
+                      int present, int rest, float on_hz) {
+    std::vector<float> zG((size_t)2*2*Mper,0.0f), zC((size_t)2*Hg,0.0f);
+    std::vector<std::vector<double>> code(16, std::vector<double>(H2,0.0)); std::vector<int> lab(16);
+    for(int b=0;b<16;++b){ lab[b]=parity_of(b,4); int pa=b&3,pb=(b>>2)&3; const int reps=30;
+        for(int rp=0;rp<reps;++rp){
+            auto cA=hidden_rates(gA,parity_input(pa,2,Mper,on_hz),Hg,present,rest,zG,false);
+            auto cB=hidden_rates(gB,parity_input(pb,2,Mper,on_hz),Hg,present,rest,zG,false);
+            std::vector<float> cin((size_t)2*Hg); for(int j=0;j<Hg;++j){cin[j]=cA[j]*on_hz;cin[Hg+j]=cB[j]*on_hz;}
+            auto r2=hidden_rates(comb,cin,H2,present,rest,zC,false);
+            for(int j=0;j<H2;++j) code[b][j]+=r2[j]; }
+        for(int j=0;j<H2;++j) code[b][j]/=reps; }
+    std::vector<double> w(H2,0.0); double bias=0; int sc=0;
+    for(int ep=0;ep<8000;++ep){ sc=0; for(int b=0;b<16;++b){ double net=bias;
+        for(int j=0;j<H2;++j) net+=w[j]*code[b][j]; int pr=net>0?1:0; if(pr==lab[b])++sc;
+        double e=lab[b]-pr; for(int j=0;j<H2;++j) w[j]+=0.01*e*code[b][j]; bias+=0.01*e; }
+        if(sc==16) break; }
+    return sc;
+}
+// Sauberer Kombinierer: relais die MODUL-ENTSCHEIDUNG (1 quantisiertes Bit je Modul)
+// statt des verteilten, mehrdeutigen Codes. Isoliert, ob die Wand "Tiefe" ist oder
+// "XOR ueber verteilte/degenerierte Codes". Dann ist der Kombinierer wieder ein
+// SAUBERES 2-Bit-XOR (Phase F) — auf den Entscheidungen der Vorstufe.
+static void pc_clean_train(Network& gA, Network& gB, LinReadout& rA, LinReadout& rB,
+                           Network& comb, LinReadout& read, int Mper, int Hg, int Hc,
+                           int present, int rest, float on_hz, int n_train, float lr_h, float lr_o){
+    int K=2; std::vector<float> zG((size_t)2*2*Mper,0.0f), zC((size_t)2*2*Mper,0.0f);
+    auto B=make_feedback(Hc,K); unsigned long long o=88172645463325252ull;
+    for(int s=0;s<n_train;++s){ o=o*6364136223846793005ull+1442695040888963407ull;
+        int b=(int)((o>>33)%16u); int pa=b&3, pb=(b>>2)&3;
+        auto cA=hidden_rates(gA,parity_input(pa,2,Mper,on_hz),Hg,present,rest,zG,false);
+        auto cB=hidden_rates(gB,parity_input(pb,2,Mper,on_hz),Hg,present,rest,zG,false);
+        int bb=rA.predict(cA)|(rB.predict(cB)<<1);
+        comb.set_rstdp_mode(true,0.95f, lr_h/(1.0f+s/4000.0f)); comb.clear_eligibility();
+        auto r2=hidden_rates(comb,parity_input(bb,2,Mper,on_hz),Hc,present,rest,zC,true);
+        auto e=read.train(r2,parity_of(b,4),lr_o);
+        std::vector<float> d(Hc,0.0f); for(int j=0;j<Hc;++j){float dd=0;for(int k=0;k<K;++k)dd+=B[(size_t)j*K+k]*e[k];d[j]=dd;}
+        comb.apply_reward_vec(d); comb.normalize(); }
+}
+static int pc_clean_measure(Network& gA, Network& gB, LinReadout& rA, LinReadout& rB,
+                            Network& comb, int Mper, int Hg, int Hc, int present, int rest, float on_hz){
+    std::vector<float> zG((size_t)2*2*Mper,0.0f), zC((size_t)2*2*Mper,0.0f);
+    std::vector<std::vector<double>> code(16, std::vector<double>(Hc,0.0)); std::vector<int> lab(16);
+    for(int b=0;b<16;++b){ lab[b]=parity_of(b,4); int pa=b&3,pb=(b>>2)&3; const int reps=30;
+        for(int rp=0;rp<reps;++rp){
+            auto cA=hidden_rates(gA,parity_input(pa,2,Mper,on_hz),Hg,present,rest,zG,false);
+            auto cB=hidden_rates(gB,parity_input(pb,2,Mper,on_hz),Hg,present,rest,zG,false);
+            int bb=rA.predict(cA)|(rB.predict(cB)<<1);
+            auto r2=hidden_rates(comb,parity_input(bb,2,Mper,on_hz),Hc,present,rest,zC,false);
+            for(int j=0;j<Hc;++j) code[b][j]+=r2[j]; }
+        for(int j=0;j<Hc;++j) code[b][j]/=reps; }
+    std::vector<double> w(Hc,0.0); double bias=0; int sc=0;
+    for(int ep=0;ep<8000;++ep){ sc=0; for(int b=0;b<16;++b){ double net=bias;
+        for(int j=0;j<Hc;++j) net+=w[j]*code[b][j]; int pr=net>0?1:0; if(pr==lab[b])++sc;
+        double e=lab[b]-pr; for(int j=0;j<Hc;++j) w[j]+=0.01*e*code[b][j]; bias+=0.01*e; }
+        if(sc==16) break; }
+    return sc;
+}
+static int run_phasePc() {
+    const int Mper=8, Hg=16, H2=16, present=50, rest=5, K=2;
+    const float on_hz=150.0f, lr_h=0.04f, lr_o=0.2f; int Dg=2*2*Mper;
+    auto build_g = [&](){ NetParams np; np.n_pre=Dg; np.n_post=Hg;
+        np.w_inh=0.0f; np.w_norm=0.5f*Dg; np.lif.v_thresh=0.5f;
+        np.stdp.a_plus=0.02f; np.stdp.a_minus=0.015f; np.stdp.w_max=1.0f; return np; };
+
+    std::printf("=== Phase Pc: KOMPOSITIONELLE Tiefe — Paritaet-4 = XOR(XOR(b0,b1),XOR(b2,b3)) ===\n");
+    std::printf("Struktur geliefert (wie Achsen-Entwirren beim Sehen): zwei XOR-Module + Kombinierer.\n");
+    std::printf("Mass = Trennbarkeit (Offline-Perzeptron). Monolithische 2. Schicht (Phase P): 6/16.\n\n");
+
+    // Zwei XOR-Module: A auf {b0,b1}, B auf {b2,b3} — je ein loesbares 2-Bit-XOR.
+    Network gA(build_g()); gA.set_weights(init_weights(Hg,Dg,0.1f,0.2f,11u)); gA.normalize();
+    Network gB(build_g()); gB.set_weights(init_weights(Hg,Dg,0.1f,0.2f,29u)); gB.normalize();
+    LinReadout rA(K,Hg), rB(K,Hg);
+    p_train1(gA,rA,2,Mper,Hg,present,rest,on_hz,4000,lr_h,lr_o);
+    p_train1(gB,rB,2,Mper,Hg,present,rest,on_hz,4000,lr_h,lr_o);
+    std::vector<double> aA,aB;
+    int sA=p_measure(gA,2,Mper,Hg,present,rest,on_hz,aA);
+    int sB=p_measure(gB,2,Mper,Hg,present,rest,on_hz,aB);
+    std::printf("  Modul A (XOR b0,b1): %d/4    Modul B (XOR b2,b3): %d/4\n", sA, sB);
+
+    // Spikender Kombinierer ueber [codeA | codeB] (Anti-Hunger: niedrige Schwelle, kraeftig).
+    NetParams cp; cp.n_pre=2*Hg; cp.n_post=H2; cp.w_inh=0.0f; cp.w_norm=0.6f*(2*Hg);
+    cp.lif.v_thresh=0.4f; cp.stdp.a_plus=0.02f; cp.stdp.a_minus=0.015f; cp.stdp.w_max=1.0f;
+    Network comb(cp); comb.set_weights(init_weights(H2,2*Hg,0.1f,0.2f,7u)); comb.normalize();
+    LinReadout rc(K,H2);
+    pc_train(gA,gB,comb,rc,Mper,Hg,H2,present,rest,on_hz,7000,lr_h,lr_o);
+    int sc=pc_measure(gA,gB,comb,Mper,Hg,H2,present,rest,on_hz);
+    std::printf("  Kombinierer A) ueber VERTEILTEN Code [codeA|codeB]: %d/16\n", sc);
+
+    // Variante B: sauberer 1-Bit-Relais (Modul-ENTSCHEIDUNG) -> Kombinierer = sauberes 2-Bit-XOR.
+    Network comb2(build_g()); comb2.set_weights(init_weights(Hg,Dg,0.1f,0.2f,13u)); comb2.normalize();
+    LinReadout rc2(K,Hg);
+    pc_clean_train(gA,gB,rA,rB,comb2,rc2,Mper,Hg,Hg,present,rest,on_hz,4000,lr_h,lr_o);
+    int sc2=pc_clean_measure(gA,gB,rA,rB,comb2,Mper,Hg,Hg,present,rest,on_hz);
+    std::printf("  Kombinierer B) ueber saubere MODUL-ENTSCHEIDUNG (1 Bit):  %d/16\n\n", sc2);
+
+    if (sc2>=13 && sc<13)
+        std::printf(">>> PRAEZISE DIAGNOSE: kompositionelle Tiefe KNACKT Paritaet-4 — ABER nur mit\n"
+                    "    sauberem Inter-Modul-Relais (B: %d/16). Ueber den VERTEILTEN Code scheitert sie\n"
+                    "    (A: %d/16), genau wie die monolithische Schicht (6/16). Die Wand ist NICHT 'Tiefe'\n"
+                    "    sondern XOR ueber verteilte/mehrdeutige Codes: FA auf EINER spikenden Schicht\n"
+                    "    kann die Konjunktionen darueber nicht ausbilden. Loesung = quantisierter\n"
+                    "    Entscheidungs-Relais zwischen Arealen (wie labeled-line Spikes im Gehirn).\n", sc2, sc);
+    else if (sc2>=13)
+        std::printf(">>> Beide Wege tragen (A %d/16, B %d/16): kompositionelle Tiefe loest Paritaet-4.\n", sc, sc2);
+    else
+        std::printf(">>> EHRLICH: auch kompositionell scheitert es (A %d/16, B %d/16). Module loesen ihr\n"
+                    "    XOR (%d,%d /4), aber selbst der saubere Relais-Kombinierer traegt nicht — Wand tiefer.\n",
+                    sc, sc2, sA, sB);
+    return 0;
+}
+
 int main(int argc, char** argv) {
     // Sonderbehandlung für --phase P (Paritaet: behavioral vs Separierbarkeit)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "P") == 0) return run_phaseP();
+    // Sonderbehandlung für --phase Pc (kompositionelle Tiefe)
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "Pc") == 0) return run_phasePc();
 
     // Sonderbehandlung für --phase M (Neugier + Weltmodell, Stufe 2)
     for (int a = 1; a < argc; ++a)
