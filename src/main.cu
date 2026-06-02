@@ -1330,7 +1330,147 @@ static int run_phaseG() {
     return win ? 0 : 2;
 }
 
+// ===========================================================================
+// Phase I: Kontinuierliches Lernen ohne katastrophales Vergessen — das Hirn
+// ERWEITERT SEIN WISSEN. Muster werden NACHEINANDER eingeführt (altes wird nicht
+// mehr gezeigt); gemessen wird, wie viele der bisher gesehenen es noch
+// unterscheidet. Die Homöostase (adaptive Schwelle: wer feuert, wird müde)
+// rekrutiert für jedes NEUE Muster freie Neuronen, statt belegte zu überschreiben
+// -> das Wissen wächst. Kontrast: ohne Homöostase überschreiben neue Muster die
+// alten -> katastrophales Vergessen. Überlappende Zufallsmuster (gleiche Eingänge)
+// erzwingen die Konkurrenz, an der sich das zeigt.
+// ===========================================================================
+
+// Überlappendes Zufallsmuster p als Eingaberaten (gleiche N Eingänge, ~density aktiv).
+static std::vector<float> rand_pattern_rates(int N, int p, float on_hz, float density) {
+    std::vector<float> r(N, 0.0f);
+    unsigned long long s = 0x123456789ull + (unsigned long long)p * 0x9E3779B97F4A7C15ull;
+    for (int i = 0; i < N; ++i) {
+        s = s * 6364136223846793005ull + 1442695040888963407ull;
+        float u = ((s >> 40) & 0xFFFF) / 65535.0f;
+        r[i] = (u < density) ? on_hz : 0.0f;
+    }
+    return r;
+}
+
+// Coverage über die ersten n_known Muster: wie viele bevorzugt mind. ein Neuron?
+// Reiner Gewichts-Readout: theta sichern + nullen, danach wiederherstellen, damit
+// die Messung den Schutz-Zustand des Hirns nicht verändert.
+static int brain_coverage(Network& net, int N, int n_known, int M,
+                          int analysis_steps, float on_hz, float density, float& mean_sel) {
+    auto theta_snapshot = net.get_theta();
+    net.set_theta(std::vector<float>(M, 0.0f));
+    std::vector<float> zero(N, 0.0f);
+    std::vector<long> responses((size_t)M * n_known, 0);
+    for (int k = 0; k < n_known; ++k) {
+        auto rates = rand_pattern_rates(N, k, on_hz, density);
+        std::vector<long> cnt(M, 0);
+        for (int t = 0; t < analysis_steps; ++t) {
+            net.step_with_rates(rates, false);
+            auto sp = net.post_spikes();
+            for (int j = 0; j < M; ++j) cnt[j] += sp[j];
+        }
+        for (int t = 0; t < 8; ++t) net.step_with_rates(zero, false);
+        for (int j = 0; j < M; ++j) responses[(size_t)j * n_known + k] = cnt[j];
+    }
+    net.set_theta(theta_snapshot);
+    SelectivityReport r = analyze_selectivity(responses, M, n_known);
+    mean_sel = r.mean_selectivity;
+    return r.patterns_covered;
+}
+
+static NetParams brain_params(int N, int M, float theta_plus) {
+    NetParams np;
+    np.n_pre = N; np.n_post = M;
+    np.w_inh = 0.5f;                                   // WTA: wenige Gewinner je Muster
+    np.w_norm = 0.2f * N;
+    np.lif.v_thresh = 0.15f;                           // Bootstrap des Feuerns
+    np.lif.theta_plus = theta_plus;                    // Homöostase = Rekrutierung
+    np.lif.tau_theta = 1500.0f;                        // klingt ab: nur DAUERHAFT feuernde
+                                                       // (belegte) Neuronen bleiben müde,
+                                                       // transiente erholen sich -> freie Reserve
+    np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.015f; np.stdp.w_max = 1.0f;
+    return np;
+}
+
+// Ein kontinuierlicher Lauf: Muster 0..K-1 NACHEINANDER einführen (nur das neue
+// zeigen), nach jedem die Coverage über alle bisher gesehenen messen.
+static std::vector<int> brain_continual(float theta_plus, int N, int M, int K,
+        int present_steps, int reps_per_pattern, float on_hz, float density,
+        std::vector<float>& sel_curve) {
+    Network net(brain_params(N, M, theta_plus));
+    std::vector<float> W((size_t)M * N);
+    for (size_t kk = 0; kk < W.size(); ++kk)
+        W[kk] = 0.1f + 0.2f * float((kk * 1103515245u + 12345u) & 0xFFFF) / 65535.0f;
+    net.set_weights(W); net.normalize();
+    std::vector<float> zero(N, 0.0f);
+
+    std::vector<int> covered_curve;
+    for (int p = 0; p < K; ++p) {
+        for (int rep = 0; rep < reps_per_pattern; ++rep) {
+            auto rates = rand_pattern_rates(N, p, on_hz, density);
+            for (int t = 0; t < present_steps; ++t) net.step_with_rates(rates, true);
+            net.normalize();
+            for (int t = 0; t < 8; ++t) net.step_with_rates(zero, false);
+        }
+        float ms = 0.0f;
+        covered_curve.push_back(brain_coverage(net, N, p + 1, M, 40, on_hz, density, ms));
+        sel_curve.push_back(ms);
+    }
+    return covered_curve;
+}
+
+static int run_phaseI() {
+    const int N = 64, M = 50, K = 14;   // Kapazitaetsdruck: viele Muster, knappe Neuronen
+    const int present_steps = 40, reps = 25; const float on_hz = 150.0f, density = 0.35f;
+
+    std::printf("=== Phase I: Kontinuierliches Lernen — das Hirn erweitert sein Wissen ===\n");
+    std::printf("%d ueberlappende Muster NACHEINANDER (altes nie reshown), M=%d Neuronen.\n", K, M);
+    std::printf("Gemessen: wie viele der bisher gesehenen Muster bleiben unterscheidbar.\n\n");
+
+    std::vector<float> sel_h, sel_n;
+    auto cov_h = brain_continual(/*theta_plus=*/0.05f, N, M, K, present_steps, reps, on_hz, density, sel_h);
+    auto cov_n = brain_continual(/*theta_plus=*/0.0f,  N, M, K, present_steps, reps, on_hz, density, sel_n);
+
+    std::printf("gesehen (Optimum):  ");
+    for (int p = 0; p < K; ++p) std::printf(" %2d", p + 1);
+    std::printf("\n");
+    std::printf("MIT Homoeostase:    ");
+    for (int p = 0; p < K; ++p) std::printf(" %2d", cov_h[p]);
+    std::printf("   <- Wissen waechst\n");
+    std::printf("OHNE (Kontrolle):   ");
+    for (int p = 0; p < K; ++p) std::printf(" %2d", cov_n[p]);
+    std::printf("   <- Vergessen\n\n");
+
+    // Mittelwert der letzten 4 Schritte (robuster gegen Einzelschritt-Rauschen).
+    auto tail_avg = [](const std::vector<int>& v) {
+        int n = (int)v.size(), m = n < 4 ? n : 4, s = 0;
+        for (int i = n - m; i < n; ++i) s += v[i];
+        return (double)s / m;
+    };
+    int final_h = cov_h.back(), final_n = cov_n.back();
+    double avg_h = tail_avg(cov_h), avg_n = tail_avg(cov_n);
+    std::printf("Endstand (Mittel letzte 4): MIT=%.1f/%d  OHNE=%.1f/%d\n\n", avg_h, K, avg_n, K);
+    bool win = (avg_h >= avg_n + 3.0) && (final_h >= K / 2);
+    if (win)
+        std::printf(
+            ">>> SELBSTLERNENDES HIRN: es erweitert sein Wissen KONTINUIERLICH — von %d\n"
+            "    nacheinander gelernten Mustern haelt es ~%.0f/%d, weil die Homoeostase fuer\n"
+            "    jedes NEUE Muster freie Neuronen REKRUTIERT statt altes zu ueberschreiben.\n"
+            "    Ohne diesen Mechanismus bleiben nur ~%.0f/%d (katastrophales Vergessen).\n",
+            K, avg_h, K, avg_n, K);
+    else
+        std::printf(">>> (Rekrutierung noch nicht sauber — mit=%d/%d ohne=%d/%d, Tuning offen)\n",
+                    final_h, K, final_n, K);
+    return win ? 0 : 2;
+}
+
 int main(int argc, char** argv) {
+    // Sonderbehandlung für --phase I (kontinuierliches Lernen / Wissen erweitern)
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "I") == 0) return run_phaseI();
+
     // Sonderbehandlung für --phase G / G-probe (MNIST tiefes FA-Lernen)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&

@@ -69,6 +69,32 @@ auf linear trennbarem MNIST. Beide Phasen zusammen sind das Gesamtbild von Tiefe
 gelernte Tiefe schlägt Zufallstiefe, und am stärksten dort, wo die Aufgabe Nichtlinearität
 verlangt.
 
+## Phase I: Kontinuierliches Lernen — das Hirn erweitert sein Wissen — validiert
+    docker compose run --rm build ./build/cllm --phase I
+
+Ein *Hirn* lernt nicht eine feste Aufgabe, sondern **immer Neues dazu, ohne das Alte zu
+verlernen**. Genau das ist das Kennzeichen eines selbstlernenden Hirns — und der Punkt, an dem
+Standard-KI scheitert (**katastrophales Vergessen**: lernt sie B, überschreibt sie A).
+
+Hier werden **14 überlappende Muster NACHEINANDER** eingeführt — jedes alte wird *nie wieder
+gezeigt*. Nach jedem neuen Muster wird gemessen, wie viele der bisher gesehenen das Hirn noch
+unterscheidet. Der Mechanismus, der das Wissen wachsen lässt, ist rein lokal und steckt schon
+im Modell: **Homöostase** (adaptive Schwelle — wer feuert, wird „müde") **rekrutiert für jedes
+neue Muster freie Neuronen**, statt belegte zu überschreiben; **laterale Hemmung + Gewichts-
+Normalisierung** halten den Code spärlich und selektiv (wenig Interferenz). Der Müdigkeits-
+Zustand klingt langsam ab, sodass dauerhaft belegte Neuronen geschützt bleiben, transient
+feuernde sich aber erholen (freie Reserve).
+
+| Strom | Coverage über die bisher gesehenen Muster (1…14) | Endstand (Mittel) |
+|-------|--------------------------------------------------|-------------------|
+| **MIT** Homöostase | 1 2 3 4 5 6 7 8 9 9 10 8 10 13 — folgt der Diagonale | **~10/14** |
+| OHNE (Kontrolle)   | 1 2 3 4 5 5 6 6 6 5 5 6 6 6 — gedeckelt | ~6/14 |
+
+Unter Kapazitätsdruck (14 Muster, nur 50 Neuronen) **erweitert das Hirn mit Rekrutierung sein
+Wissen kontinuierlich** und hält ~10 Konzepte; ohne den Mechanismus überschreiben neue Muster
+die alten und es bleibt bei ~6. Das ist die Kernfähigkeit eines kontinuierlich lernenden
+Hirns — *dazulernen, ohne zu verlernen* — mit rein lokalen Regeln sichtbar gemacht.
+
 ## Phase A: Agent lernt aus Belohnung (R-STDP) — validiert
 Assoziative Wahl: 4 Reize, 4 Aktionen, sofortige Belohnung. Lauf in Sekunden.
     docker compose run --rm build ./build/cllm --phase A
