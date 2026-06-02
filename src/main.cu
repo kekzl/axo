@@ -2041,113 +2041,93 @@ static int run_phaseL() {
 }
 
 // ===========================================================================
-// Phase M: NEUGIER + WELTMODELL (Stufe 2) — das Wesen exploriert aus eigenem
-// Antrieb. Ein VORWAERTSMODELL sagt vorher, wohin eine Handlung fuehrt (lernt die
-// Dynamik der Welt). Der Antrieb ist intrinsisch: UEBERRASCHUNG = Vorhersagefehler.
-// Das Wesen sucht Situationen, die es (noch) nicht vorhersagen kann -> es exploriert
-// systematisch und deckt seine Welt schneller ab als ein Zufalls-Wanderer; das
-// Weltmodell wird dabei immer besser. Kein externes Ziel, kein Futter — reine Neugier.
+// Phase M: EMERGENTE NEUGIER via HABITUATION (Stufe 2). Kein hand-codierter
+// Zaehler — die Neuheit ist ein NEURONALER Zustand: ein spikendes Ortszell-Areal
+// mit Homoeostase (theta = Gewoehnung). Besuchte Orte HABITUIEREN (ihr Ortssignal
+// wird schwach); das Wesen wird zu un-habituierten (neuen) Orten gezogen. Weil
+// theta langsam ABKLINGT, wird Altes wieder neu -> LEBENSLANGE Neugier statt
+// Einmal-Abdeckung. Dieselbe Homoeostase, die in Phase I Wissen schuetzt, treibt
+// hier die Exploration. Welt: zwei Raeume, eine Tuer (Karte: entdeckte Waende).
 // ===========================================================================
 
-// 1D-Ortscode: Bump an Position p (Zentrum 1, Nachbarn 0.5).
-static std::vector<float> pos_place(int p, int len) {
-    std::vector<float> r(len, 0.0f);
-    for (int o=-1;o<=1;++o){ int i=p+o; if(i>=0&&i<len) r[i] = (o==0)?1.0f:0.5f; }
-    return r;
-}
-// Lineares Vorwaersmodell: x -> Vorhersagevektor, Delta-Regel; train() liefert den
-// quadratischen Vorhersagefehler (= Ueberraschung) VOR dem Update.
-struct LinPredict {
-    int K, n; std::vector<float> w, b;
-    LinPredict(int K_, int n_) : K(K_), n(n_), w((size_t)K_*n_, 0.0f), b(K_, 0.0f) {}
-    std::vector<float> predict(const std::vector<float>& x) const {
-        std::vector<float> o(K);
-        for (int k=0;k<K;++k){ const float* wr=&w[(size_t)k*n]; float s=b[k];
-            for (int i=0;i<n;++i) s+=wr[i]*x[i]; o[k]=s; }
-        return o;
-    }
-    float train(const std::vector<float>& x, const std::vector<float>& tgt, float lr) {
-        float err = 0;
-        for (int k=0;k<K;++k){
-            float* wr=&w[(size_t)k*n]; float s=b[k];
-            for (int i=0;i<n;++i) s+=wr[i]*x[i];
-            float e=tgt[k]-s; err+=e*e;
-            for (int i=0;i<n;++i) wr[i]+=lr*e*x[i]; b[k]+=lr*e;
-        }
-        return err;
-    }
-};
+struct ExploreStats { std::vector<int> cov; int walls_found; int late_distinct; };
 
-struct ExploreStats { std::vector<int> cov; int walls_found; };
-
-// Welt: zwei Raeume, getrennt durch eine Wand mit EINER Tuer. Das Wesen baut eine
-// KARTE (besuchte Zellen + entdeckte Waende = sein Weltmodell) und sucht gezielt das
-// am wenigsten Besuchte. Ein Zufalls-Wanderer findet die 1-Zellen-Tuer kaum.
-static ExploreStats explore_life(bool curious, int W, int H, int A, int lifetime,
-                                 const int* ckpts, int nck) {
-    const int wallx = W/2, doory = H/2;
+static ExploreStats explore_hab(bool curious, int W, int H, int A, int lifetime,
+                                const int* ckpts, int nck) {
+    const int C=W*H, wallx=W/2, doory=H/2; const float on_hz=150.0f; const int late_win=1500;
     auto is_wall = [&](int x,int y){ return x==wallx && y!=doory; };
-    auto passable = [&](int x,int y){ return x>=0&&x<W&&y>=0&&y<H && !is_wall(x,y); };
-    const int dx[4]={0,1,0,-1}, dy[4]={-1,0,1,0};   // N O S W
-    unsigned long long rng = 0xC0FFEEull;
-    World w{W,H, j_rng(rng,wallx), j_rng(rng,H), 0, 0};   // Start im linken Raum
-    while (is_wall(w.px,w.py)) w.py=(w.py+1)%H;
-    std::vector<long> visits((size_t)W*H, 0);
-    std::vector<char> seen((size_t)W*H, 0), blocked((size_t)W*H, 0);
-    visits[(size_t)w.py*W+w.px]=1; seen[(size_t)w.py*W+w.px]=1;
+    const int dx[4]={0,1,0,-1}, dy[4]={-1,0,1,0};
+    // Spikendes Ortszell-Areal: je Zelle ein Neuron (Identitaet), mit Homoeostase.
+    NetParams np; np.n_pre=C; np.n_post=C; np.w_inh=0.0f; np.w_norm=0.0f;
+    np.lif.v_thresh=0.15f; np.lif.theta_plus=0.5f; np.lif.tau_theta=4000.0f;
+    Network place(np);
+    { std::vector<float> Wm((size_t)C*C,0.0f); for(int c=0;c<C;++c) Wm[(size_t)c*C+c]=3.0f;
+      place.set_weights(Wm); }
+    auto habituate = [&](int cell){ std::vector<float> r(C,0.0f); r[cell]=on_hz;
+        for(int s=0;s<6;++s) place.step_with_rates(r,false); };   // Ort feuert -> theta steigt
+    unsigned long long rng=0xC0FFEEull;
+    World w{W,H, j_rng(rng,wallx), j_rng(rng,H), 0,0}; while(is_wall(w.px,w.py)) w.py=(w.py+1)%H;
+    std::vector<char> seen(C,0), seen_late(C,0), blocked(C,0);
+    seen[(size_t)w.py*W+w.px]=1; habituate(w.py*W+w.px);
     ExploreStats st; int ci=0;
     for (int t=0; t<lifetime; ++t) {
+        if (t==lifetime-late_win) std::fill(seen_late.begin(), seen_late.end(), 0);
         int action;
         if (curious) {
-            // Karte befragen: gehe zur am wenigsten besuchten, nicht-blockierten Nachbarzelle.
-            long bestv=-1; int best=-1;
+            auto theta = place.get_theta();          // Gewoehnungs-Landkarte (neuronal)
+            float best=-1e9f; int ba=-1;
             for (int a=0;a<A;++a){ int tx=w.px+dx[a], ty=w.py+dy[a];
-                if (tx<0||tx>=W||ty<0||ty>=H) continue;
-                if (blocked[(size_t)ty*W+tx]) continue;
-                long v=visits[(size_t)ty*W+tx];
-                if (bestv<0 || v<bestv){ bestv=v; best=a; }
+                if (tx<0||tx>=W||ty<0||ty>=H) continue; int cell=ty*W+tx;
+                if (blocked[(size_t)cell]) continue;
+                float nov = -theta[cell];            // wenig Gewoehnung = neu
+                if (nov>best){ best=nov; ba=a; }
             }
-            action = (best<0 || j_rng(rng,12)==0) ? j_rng(rng,A) : best;
+            action = (ba<0 || j_rng(rng,12)==0) ? j_rng(rng,A) : ba;
         } else action = j_rng(rng, A);
         int tx=w.px+dx[action], ty=w.py+dy[action];
-        if (passable(tx,ty)) { w.px=tx; w.py=ty; }
-        else if (tx>=0&&tx<W&&ty>=0&&ty<H) blocked[(size_t)ty*W+tx]=1;   // Wand entdeckt
-        ++visits[(size_t)w.py*W+w.px]; seen[(size_t)w.py*W+w.px]=1;
-        if (ci<nck && t+1==ckpts[ci]) { int c=0; for(char v:seen) c+=v; st.cov.push_back(c); ++ci; }
+        if (!is_wall(tx,ty)&&tx>=0&&tx<W&&ty>=0&&ty<H) { w.px=tx; w.py=ty; }
+        else if (tx>=0&&tx<W&&ty>=0&&ty<H) blocked[(size_t)ty*W+tx]=1;
+        int cur=w.py*W+w.px;
+        habituate(cur);
+        seen[(size_t)cur]=1; if (t>=lifetime-late_win) seen_late[(size_t)cur]=1;
+        if (ci<nck && t+1==ckpts[ci]) { int s=0; for(char v:seen) s+=v; st.cov.push_back(s); ++ci; }
     }
     int wf=0; for(char v:blocked) wf+=v; st.walls_found=wf;
+    int ld=0; for(char v:seen_late) ld+=v; st.late_distinct=ld;
     return st;
 }
 
 static int run_phaseM() {
-    const int W=11, H=11, A=4, lifetime=3000;
-    const int passable = W*H - (H-1);                // Zellen ausser Wand (1 Tuer offen)
-    const int ckpts[5] = {200, 500, 1000, 2000, 3000};
-    std::printf("=== Phase M: NEUGIER + WELTMODELL — Exploration aus eigenem Antrieb (Stufe 2) ===\n");
-    std::printf("Zwei Raeume, EINE Tuer. Das Wesen baut eine Karte und sucht gezielt das Unbesuchte.\n");
-    std::printf("Erreichbare Zellen: %d.\n\n", passable);
-    ExploreStats c = explore_life(true,  W,H,A, lifetime, ckpts, 5);
-    ExploreStats r = explore_life(false, W,H,A, lifetime, ckpts, 5);
+    const int W=11, H=11, A=4, lifetime=6000;
+    const int passable = W*H - (H-1);
+    const int ckpts[4] = {300, 800, 1500, 6000};
+    std::printf("=== Phase M: EMERGENTE NEUGIER via HABITUATION (Stufe 2) ===\n");
+    std::printf("Neuheit = neuronale Gewoehnung (Homoeostase im Ortszell-Areal). Zwei Raeume, eine Tuer.\n");
+    std::printf("Erreichbare Zellen: %d. Lebenslaenge %d.\n\n", passable, lifetime);
+    ExploreStats c = explore_hab(true,  W,H,A, lifetime, ckpts, 4);
+    ExploreStats r = explore_hab(false, W,H,A, lifetime, ckpts, 4);
     std::printf("Abgedeckte Zellen (von %d) nach Schritt:", passable);
-    for (int k=0;k<5;++k) std::printf(" %4d", ckpts[k]); std::printf("\n");
+    for (int k=0;k<4;++k) std::printf(" %4d", ckpts[k]); std::printf("\n");
     std::printf("  NEUGIERIG: "); for (int v:c.cov) std::printf(" %4d", v); std::printf("\n");
     std::printf("  ZUFALL:    "); for (int v:r.cov) std::printf(" %4d", v); std::printf("\n");
-    int mc = c.cov.size()>2?c.cov[2]:0, mr = r.cov.size()>2?r.cov[2]:0;   // Lebensmitte (Schritt 1000)
-    std::printf("\nKarte: %d Wandzellen entdeckt. Abdeckung zur Lebensmitte: neugierig %d vs zufall %d.\n",
+    int mc = c.cov.size()>1?c.cov[1]:0, mr = r.cov.size()>1?r.cov[1]:0;   // Schritt 800
+    std::printf("\nGewoehnung entdeckte %d Wandzellen. Abdeckung@800: neugierig %d vs zufall %d.\n",
                 c.walls_found, mc, mr);
-    bool win = mc >= mr + 25;
+    std::printf("Lebenslange Neugier: verschiedene Zellen im LETZTEN Lebensdrittel: neugierig %d vs zufall %d\n",
+                c.late_distinct, r.late_distinct);
+    bool win = (mc >= mr + 20) && (c.late_distinct >= passable/2);
     std::printf("\n");
     if (win)
         std::printf(
-            ">>> NEUGIER: das Wesen exploriert aus eigenem Antrieb — es baut eine Karte seiner Welt\n"
-            "    (besuchte Zellen + %d entdeckte Wandzellen), findet die EINE Tuer und erkundet beide\n"
-            "    Raeume schon zur Lebensmitte (%d von %d Zellen). Der Zufalls-Wanderer bleibt derweil\n"
-            "    im Startraum gefangen (%d). Gerichtete Exploration aus innerem Antrieb statt blinder\n"
-            "    Zufall — und ein Weltmodell (die Karte) entsteht dabei. Erster Schritt Richtung Verstehen.\n",
-            c.walls_found, mc, passable, mr);
+            ">>> EMERGENTE NEUGIER: kein Zaehler, keine Belohnung — die HOMOEOSTASE (Gewoehnung) im\n"
+            "    Ortszell-Areal treibt das Wesen zum Neuen. Es findet die Tuer und deckt die Welt\n"
+            "    schneller ab als Zufall (@800: %d vs %d). Und weil Gewoehnung abklingt, bleibt es\n"
+            "    LEBENSLANG neugierig: im letzten Lebensdrittel noch %d verschiedene Zellen besucht.\n"
+            "    Neugier als Emergenz eines neuronalen Bausteins.\n",
+            mc, mr, c.late_distinct);
     else
-        std::printf(">>> (Neugier noch nicht klar — Abdeckung Lebensmitte neugierig %d vs zufall %d)\n",
-                    mc, mr);
+        std::printf(">>> (Neugier noch nicht klar — @800 %d vs %d, spaet-distinct %d vs %d)\n",
+                    mc, mr, c.late_distinct, r.late_distinct);
     return win ? 0 : 2;
 }
 
