@@ -145,6 +145,34 @@ Sehkarte („Futter ist im NO-Feld") ist für eine einzelne lokale Motorschicht 
 genau wie die entwirrten Ortszellen in Phase J, nur dass die Wahrnehmung hier **gelernt** ist.
 Wahrnehmung **und** Steuerung, beides rein lokal, kein Backprop.
 
+## Das lebende Wesen — `--live` (Stufe 0 + 1 vereint) — validiert
+    docker compose run --rm build ./build/cllm --live      # eine Lebensphase; mehrfach aufrufen
+
+Hier wird aus den Einzel-Phasen **ein einziges, kohärentes Wesen mit durchgehender Biografie**.
+Jeder Aufruf von `--live` ist eine Lebensphase: das Wesen **erwacht**, zeigt sein aktuelles
+Können, **lebt & lernt** 6000 Schritte, **schläft** und sichert seinen ganzen Zustand. Über
+Container-/Prozess-Neustarts hinweg macht es weiter, wo es war — der ganze Hirnzustand liegt in
+`being/` (`sx.bin`, `sy.bin`, `motor.bin`, `life.txt`; gitignored).
+
+Es vereint alles Bisherige:
+- **lebt durchgehend** (Persistenz, Stufe 0) — kein Reset, eine fortlaufende Biografie (Alter,
+  Mahlzeiten, Lebensphasen),
+- **sieht mit selbst-gelernten Augen** (Stufe 1): bei der **Geburt** öffnet es „zum ersten Mal
+  die Augen" — eine kritische Periode, in der sich die zwei Sehkarten per STDP entwickeln,
+- **handelt** auf dieser Sicht und wird über sein Leben besser (R-STDP).
+
+Beleg (drei getrennte Prozess-Neustarts) — das **Erwachen-Können** (frisch gemessen, ohne zu
+lernen) wächst, weil Sicht *und* Motor *und* Biografie persistieren:
+
+| Leben | beim Erwachen (Futter/3000) |
+|-------|-----------------------------|
+| 1 (Geburt) | **2** — Neugeborenes, ~Zufall |
+| 2 (Neustart) | **97** |
+| 3 (Neustart) | **230** · Gesamtalter 18 000 |
+
+Ein Wesen, das **lebt, sieht und sich erinnert** — alles aus eigener Erfahrung, rein lokal
+gelernt. Das Fundament, an das die nächsten Entwicklungsstufen andocken (siehe `ROADMAP.md`).
+
 ## Phase A: Agent lernt aus Belohnung (R-STDP) — validiert
 Assoziative Wahl: 4 Reize, 4 Aktionen, sofortige Belohnung. Lauf in Sekunden.
     docker compose run --rm build ./build/cllm --phase A
