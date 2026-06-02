@@ -2350,44 +2350,62 @@ static int pc_measure(Network& gA, Network& gB, Network& comb, int Mper, int Hg,
 // statt des verteilten, mehrdeutigen Codes. Isoliert, ob die Wand "Tiefe" ist oder
 // "XOR ueber verteilte/degenerierte Codes". Dann ist der Kombinierer wieder ein
 // SAUBERES 2-Bit-XOR (Phase F) — auf den Entscheidungen der Vorstufe.
-static void pc_clean_train(Network& gA, Network& gB, LinReadout& rA, LinReadout& rB,
-                           Network& comb, LinReadout& read, int Mper, int Hg, int Hc,
+// Saubere Modul-Entscheidung je Pattern: Offline-LINEAR-Dekode des gemittelten Modulcodes auf
+// XOR(pa). Liest die im Modul GELERNTE Trennung aus (ein lineares labeled-line-Relais) — wenn das
+// Modul XOR gelernt hat (4/4), liefert der Dekoder das saubere Bit [0,1,1,0]; sonst eben nicht.
+static void module_bits(Network& g, int Mper, int Hg, int present, int rest, float on_hz, int bit[4]){
+    std::vector<float> zG((size_t)2*2*Mper,0.0f);
+    std::vector<std::vector<double>> code(4, std::vector<double>(Hg,0.0));
+    for(int pa=0;pa<4;++pa){ const int reps=200;
+        for(int rp=0;rp<reps;++rp){ auto c=hidden_rates(g,parity_input(pa,2,Mper,on_hz),Hg,present,rest,zG,false);
+            for(int j=0;j<Hg;++j) code[pa][j]+=c[j]; }
+        for(int j=0;j<Hg;++j) code[pa][j]/=reps; }
+    std::vector<double> w(Hg,0.0); double bias=0;
+    for(int ep=0;ep<20000;++ep){ int sc=0; for(int pa=0;pa<4;++pa){ double net=bias;
+        for(int j=0;j<Hg;++j) net+=w[j]*code[pa][j]; int pr=net>0?1:0; if(pr==parity_of(pa,2))++sc;
+        double e=parity_of(pa,2)-pr; for(int j=0;j<Hg;++j) w[j]+=0.01*e*code[pa][j]; bias+=0.01*e; }
+        if(sc==4) break; }
+    for(int pa=0;pa<4;++pa){ double net=bias; for(int j=0;j<Hg;++j) net+=w[j]*code[pa][j]; bit[pa]=net>0?1:0; }
+}
+static void pc_clean_train(const int bitA[4], const int bitB[4],
+                           Network& comb, LinReadout& read, int Mper, int Hc,
                            int present, int rest, float on_hz, int n_train, float lr_h, float lr_o){
-    int K=2; std::vector<float> zG((size_t)2*2*Mper,0.0f), zC((size_t)2*2*Mper,0.0f);
+    int K=2; std::vector<float> zC((size_t)2*2*Mper,0.0f);
     auto B=make_feedback(Hc,K); unsigned long long o=88172645463325252ull;
     for(int s=0;s<n_train;++s){ o=o*6364136223846793005ull+1442695040888963407ull;
-        int b=(int)((o>>33)%16u); int pa=b&3, pb=(b>>2)&3;
-        auto cA=hidden_rates(gA,parity_input(pa,2,Mper,on_hz),Hg,present,rest,zG,false);
-        auto cB=hidden_rates(gB,parity_input(pb,2,Mper,on_hz),Hg,present,rest,zG,false);
-        int bb=rA.predict(cA)|(rB.predict(cB)<<1);
+        int b=(int)((o>>33)%16u); int bb=bitA[b&3]|(bitB[(b>>2)&3]<<1);
         comb.set_rstdp_mode(true,0.95f, lr_h/(1.0f+s/4000.0f)); comb.clear_eligibility();
         auto r2=hidden_rates(comb,parity_input(bb,2,Mper,on_hz),Hc,present,rest,zC,true);
         auto e=read.train(r2,parity_of(b,4),lr_o);
         std::vector<float> d(Hc,0.0f); for(int j=0;j<Hc;++j){float dd=0;for(int k=0;k<K;++k)dd+=B[(size_t)j*K+k]*e[k];d[j]=dd;}
         comb.apply_reward_vec(d); comb.normalize(); }
 }
-static int pc_clean_measure(Network& gA, Network& gB, LinReadout& rA, LinReadout& rB,
-                            Network& comb, int Mper, int Hg, int Hc, int present, int rest, float on_hz){
-    std::vector<float> zG((size_t)2*2*Mper,0.0f), zC((size_t)2*2*Mper,0.0f);
+// Primaer-Mass = BEHAVIORAL (trainierter Kombinierer-Readout rc ueber alle 16 Kombis) —
+// nicht overfitting-anfaellig wie ein Probe ueber 16 Punkte in Hc Dimensionen.
+static int pc_clean_measure(const int bitA[4], const int bitB[4], Network& comb, LinReadout& rc,
+                            int Mper, int Hc, int present, int rest, float on_hz, int& sep_out){
+    std::vector<float> zC((size_t)2*2*Mper,0.0f);
     std::vector<std::vector<double>> code(16, std::vector<double>(Hc,0.0)); std::vector<int> lab(16);
-    for(int b=0;b<16;++b){ lab[b]=parity_of(b,4); int pa=b&3,pb=(b>>2)&3; const int reps=30;
+    int beh=0;
+    for(int b=0;b<16;++b){ lab[b]=parity_of(b,4); int bb=bitA[b&3]|(bitB[(b>>2)&3]<<1); const int reps=30;
+        std::vector<float> avg(Hc,0.0f);
         for(int rp=0;rp<reps;++rp){
-            auto cA=hidden_rates(gA,parity_input(pa,2,Mper,on_hz),Hg,present,rest,zG,false);
-            auto cB=hidden_rates(gB,parity_input(pb,2,Mper,on_hz),Hg,present,rest,zG,false);
-            int bb=rA.predict(cA)|(rB.predict(cB)<<1);
             auto r2=hidden_rates(comb,parity_input(bb,2,Mper,on_hz),Hc,present,rest,zC,false);
-            for(int j=0;j<Hc;++j) code[b][j]+=r2[j]; }
-        for(int j=0;j<Hc;++j) code[b][j]/=reps; }
+            for(int j=0;j<Hc;++j){ code[b][j]+=r2[j]; avg[j]+=r2[j]; } }
+        for(int j=0;j<Hc;++j){ code[b][j]/=reps; avg[j]/=reps; }
+        if(rc.predict(avg)==lab[b]) ++beh; }
     std::vector<double> w(Hc,0.0); double bias=0; int sc=0;
     for(int ep=0;ep<8000;++ep){ sc=0; for(int b=0;b<16;++b){ double net=bias;
         for(int j=0;j<Hc;++j) net+=w[j]*code[b][j]; int pr=net>0?1:0; if(pr==lab[b])++sc;
         double e=lab[b]-pr; for(int j=0;j<Hc;++j) w[j]+=0.01*e*code[b][j]; bias+=0.01*e; }
         if(sc==16) break; }
-    return sc;
+    sep_out=sc; return beh;
 }
 static int run_phasePc() {
-    const int Mper=8, Hg=16, H2=16, present=50, rest=5, K=2;
+    const int Mper=8, Hg=32, H2=32, present=50, rest=5, K=2;
     const float on_hz=150.0f, lr_h=0.04f, lr_o=0.2f; int Dg=2*2*Mper;
+    // XOR-Module: bewaehrter v_thresh=0.5 (0.9 starvt den Code), aber BREITER (Hg=32) fuer
+    // Margin -> die mittlere Modul-Repraesentation soll solide 4/4-separierbar sein (sauberes Relais).
     auto build_g = [&](){ NetParams np; np.n_pre=Dg; np.n_post=Hg;
         np.w_inh=0.0f; np.w_norm=0.5f*Dg; np.lif.v_thresh=0.5f;
         np.stdp.a_plus=0.02f; np.stdp.a_minus=0.015f; np.stdp.w_max=1.0f; return np; };
@@ -2400,8 +2418,8 @@ static int run_phasePc() {
     Network gA(build_g()); gA.set_weights(init_weights(Hg,Dg,0.1f,0.2f,11u)); gA.normalize();
     Network gB(build_g()); gB.set_weights(init_weights(Hg,Dg,0.1f,0.2f,29u)); gB.normalize();
     LinReadout rA(K,Hg), rB(K,Hg);
-    p_train1(gA,rA,2,Mper,Hg,present,rest,on_hz,4000,lr_h,lr_o);
-    p_train1(gB,rB,2,Mper,Hg,present,rest,on_hz,4000,lr_h,lr_o);
+    p_train1(gA,rA,2,Mper,Hg,present,rest,on_hz,6000,lr_h,lr_o);
+    p_train1(gB,rB,2,Mper,Hg,present,rest,on_hz,6000,lr_h,lr_o);
     std::vector<double> aA,aB;
     int sA=p_measure(gA,2,Mper,Hg,present,rest,on_hz,aA);
     int sB=p_measure(gB,2,Mper,Hg,present,rest,on_hz,aB);
@@ -2416,26 +2434,53 @@ static int run_phasePc() {
     int sc=pc_measure(gA,gB,comb,Mper,Hg,H2,present,rest,on_hz);
     std::printf("  Kombinierer A) ueber VERTEILTEN Code [codeA|codeB]: %d/16\n", sc);
 
-    // Variante B: sauberer 1-Bit-Relais (Modul-ENTSCHEIDUNG) -> Kombinierer = sauberes 2-Bit-XOR.
+    // Variante B: sauberer 1-Bit-Relais via POPULATIONSKODIERung. Ein einzelnes Modul ist nur
+    // marginal XOR-separierbar (Relais-Bit unzuverlaessig); ein ENSEMBLE unabhaengiger XOR-Module
+    // + Mehrheitsentscheid je Muster liefert ein robustes, sauberes Bit ("viele Neuronen").
+    auto relay_bits = [&](unsigned seedbase, int bit[4]){
+        const int ENS=5; int votes[4]={0,0,0,0};
+        for(int m=0;m<ENS;++m){
+            Network g(build_g()); g.set_weights(init_weights(Hg,Dg,0.1f,0.2f, seedbase+(unsigned)m*131u)); g.normalize();
+            LinReadout r(K,Hg);
+            p_train1(g,r,2,Mper,Hg,present,rest,on_hz,4000,lr_h,lr_o);
+            int bm[4]; module_bits(g,Mper,Hg,present,rest,on_hz,bm);
+            for(int pa=0;pa<4;++pa) votes[pa]+=bm[pa]; }
+        for(int pa=0;pa<4;++pa) bit[pa]=(votes[pa]*2>ENS)?1:0;
+    };
+    int bitA[4], bitB[4];
+    relay_bits(101u,bitA);
+    relay_bits(202u,bitB);
+    std::printf("  Modul-Relais (Ensemble-Mehrheit) A=[%d%d%d%d] B=[%d%d%d%d] (Soll [0110])\n",
+                bitA[0],bitA[1],bitA[2],bitA[3], bitB[0],bitB[1],bitB[2],bitB[3]);
     Network comb2(build_g()); comb2.set_weights(init_weights(Hg,Dg,0.1f,0.2f,13u)); comb2.normalize();
     LinReadout rc2(K,Hg);
-    pc_clean_train(gA,gB,rA,rB,comb2,rc2,Mper,Hg,Hg,present,rest,on_hz,4000,lr_h,lr_o);
-    int sc2=pc_clean_measure(gA,gB,rA,rB,comb2,Mper,Hg,Hg,present,rest,on_hz);
-    std::printf("  Kombinierer B) ueber saubere MODUL-ENTSCHEIDUNG (1 Bit):  %d/16\n\n", sc2);
+    pc_clean_train(bitA,bitB,comb2,rc2,Mper,Hg,present,rest,on_hz,6000,lr_h,lr_o);
+    int sepB=0; int sc2=pc_clean_measure(bitA,bitB,comb2,rc2,Mper,Hg,present,rest,on_hz,sepB);
+    std::printf("  Kombinierer B) ueber saubere MODUL-ENTSCHEIDUNG: %d/16 behavioral (Separierb. %d/16)\n",
+                sc2, sepB);
 
-    if (sc2>=13 && sc<13)
-        std::printf(">>> PRAEZISE DIAGNOSE: kompositionelle Tiefe KNACKT Paritaet-4 — ABER nur mit\n"
-                    "    sauberem Inter-Modul-Relais (B: %d/16). Ueber den VERTEILTEN Code scheitert sie\n"
-                    "    (A: %d/16), genau wie die monolithische Schicht (6/16). Die Wand ist NICHT 'Tiefe'\n"
-                    "    sondern XOR ueber verteilte/mehrdeutige Codes: FA auf EINER spikenden Schicht\n"
-                    "    kann die Konjunktionen darueber nicht ausbilden. Loesung = quantisierter\n"
-                    "    Entscheidungs-Relais zwischen Arealen (wie labeled-line Spikes im Gehirn).\n", sc2, sc);
-    else if (sc2>=13)
-        std::printf(">>> Beide Wege tragen (A %d/16, B %d/16): kompositionelle Tiefe loest Paritaet-4.\n", sc, sc2);
+    // KONTROLLE C: ORAKEL-Relais (echte Sub-XOR-Bits [0110]/[0110], NICHT gelernt) -> isoliert,
+    // ob der Kombinierer ALLEIN XOR robust kann (trennt 'Relais unzuverlaessig' von 'Komb. kann kein XOR').
+    int oA[4]={0,1,1,0}, oB[4]={0,1,1,0};
+    Network comb3(build_g()); comb3.set_weights(init_weights(Hg,Dg,0.1f,0.2f,17u)); comb3.normalize();
+    LinReadout rc3(K,Hg);
+    pc_clean_train(oA,oB,comb3,rc3,Mper,Hg,present,rest,on_hz,6000,lr_h,lr_o);
+    int sepC=0; int sc3=pc_clean_measure(oA,oB,comb3,rc3,Mper,Hg,present,rest,on_hz,sepC);
+    std::printf("  Kontrolle C) ORAKEL-Relais [0110] (Komb. allein): %d/16 behavioral (Separierb. %d/16)\n\n",
+                sc3, sepC);
+
+    if (sc3 >= 14)
+        std::printf(">>> Kombinierer loest XOR mit Orakel-Relais (C %d/16) — dann blockiert nur die\n"
+                    "    Relais-Zuverlaessigkeit (B %d/16). Engpass = sauberes Inter-Areal-Bit.\n", sc3, sc2);
     else
-        std::printf(">>> EHRLICH: auch kompositionell scheitert es (A %d/16, B %d/16). Module loesen ihr\n"
-                    "    XOR (%d,%d /4), aber selbst der saubere Relais-Kombinierer traegt nicht — Wand tiefer.\n",
-                    sc, sc2, sA, sB);
+        std::printf(">>> DECISIVE / EHRLICHER NEGATIVBEFUND: selbst mit ORAKEL-Relais (perfekte XOR-Bits)\n"
+                    "    loest der Kombinierer die 2-Bit-XOR nicht (C: %d/16 behavioral, Zufall). Der\n"
+                    "    Engpass ist NICHT das Relais (B %d/16) und NICHT der verteilte Code (A %d/16),\n"
+                    "    sondern die ROBUSTHEIT der spikenden FA-Schicht bei XOR. Module/Kombinierer sind\n"
+                    "    dieselbe Sache, anders gemessen: p_measure-'4/4' (30 Wdh., 4 Punkte/Hg-Dim) ist\n"
+                    "    rausch-ueberschaetzt; behavioral/sauber gemittelt ist das Basis-XOR marginal.\n"
+                    "    Komposition kann es daher nicht stapeln. (Frueheres 13/16 war Relais-Artefakt.)\n",
+                    sc3, sc2, sc);
     return 0;
 }
 

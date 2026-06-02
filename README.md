@@ -236,35 +236,38 @@ ist. Erst die Separierbarkeits-Messung deckt auf, was wirklich gelernt wurde; ei
 verrauschte Zahl kann in die Irre führen. Zusammen mit Phase F/G ist „echtes Tiefenlernen" bei
 **einer** gelernten Schicht erreicht; **mehrschichtig** bleibt die offene Forschungswand.
 
-## Phase Pc: Kompositionelle Tiefe — die Wand präzise lokalisiert
+## Phase Pc: Kompositionelle Tiefe — ehrlicher Negativbefund + Mess-Lektion
     docker compose run --rm build ./build/cllm --phase Pc
 
-Statt die Mehrschicht-Wand (Phase P) nur zu konstatieren, **zerlegen** wir die Aufgabe nach ihrer
-Struktur: `Parität-4 = XOR(XOR(b0,b1), XOR(b2,b3))`. Zwei XOR-**Module** (je ein Phase-F-XOR-Netz
-auf *einem* Bit-Paar) plus ein spikender **Kombinierer** — dieselbe „entwirren statt monolithisch"-
-Lehre wie beim Sehen (Phase K). Die Zerlegung (Paarung + Sub-Ziele) ist der *gelieferte* induktive
-Bias, genau wie die x/y-Achsen beim Sehen.
+Versuch, die Mehrschicht-Wand (Phase P) durch **Zerlegung** zu knacken:
+`Parität-4 = XOR(XOR(b0,b1), XOR(b2,b3))` — zwei XOR-**Module** (je auf *einem* Bit-Paar) plus ein
+spikender **Kombinierer**, dieselbe „entwirren"-Lehre wie beim Sehen (Phase K). Drei Wege, plus eine
+**Orakel-Kontrolle**, die die Wand entscheidend lokalisiert:
 
-| Stufe | Mass (Trennbarkeit) |
-|-------|----------------------|
-| Modul A (XOR b0,b1) / Modul B (XOR b2,b3) | **4/4** / **4/4** |
-| Kombinierer A) über **verteilten** Code `[codeA\|codeB]` | **6/16** (= Monolith, scheitert) |
-| Kombinierer B) über saubere **Modul-Entscheidung** (1 Bit) | **13/16** (knackt es) |
+| Weg | Mass | Ergebnis |
+|-----|------|----------|
+| Modul A / B (XOR auf je 1 Paar), `p_measure` | Trennbarkeit (30 Wdh.) | 4/4 / 4/4 |
+| A) Kombinierer über **verteilten** Code `[codeA\|codeB]` | Trennbarkeit | **6/16** |
+| B) Kombinierer über dekodierte/**Ensemble-Relais**-Bits | behavioral | **8/16** |
+| C) **Orakel**-Relais `[0110]` (perfekte XOR-Bits, *nicht* gelernt) | behavioral | **8/16** |
 
-**Die präzise Diagnose** (der eigentliche Ertrag): Die „Tiefe-Wand" ist **nicht** „das spikende
-Substrat kann keine Tiefe". Sie ist **„XOR über verteilte/mehrdeutige Codes"**:
-- Die Module lösen ihr Teilstück sauber (4/4). Die Zerlegung trägt.
-- Stellt man die zwei *verteilten* Codes nur nebeneinander, scheitert der Kombinierer (6/16) —
-  exakt wie der Monolith. `xorA=0` wird von **zwei** verschiedenen codeA-Mustern dargestellt
-  (degeneriert); FA auf **einer** spikenden Schicht bildet die Konjunktionen darüber nicht aus.
-- Setzt man dazwischen einen **quantisierten Entscheidungs-Relais** (das Modul *entscheidet*, gibt
-  1 Bit weiter), wird der Kombinierer wieder ein sauberes 2-Bit-XOR und löst die Parität (13/16).
+**Ehrlicher Negativbefund — Komposition knackt Parität-4 hier *nicht*.** Die Orakel-Kontrolle (C)
+ist der entscheidende Test: **selbst mit perfekten XOR-Bits** als sauberem Relais löst der
+Kombinierer die 2-Bit-XOR **nicht** (8/16 = Zufall). Damit ist der Engpass **weder das Relais noch
+der verteilte Code**, sondern die **Robustheit der spikenden FA-Schicht bei XOR selbst**.
 
-**Lehre:** kompositionelle Tiefe **funktioniert** im lokalen spikenden Lernen — sie braucht
-(a) eine der Aufgabe entsprechende Struktur *und* (b) ein **quantisiertes Signal zwischen den
-Arealen** (wie labeled-line-Spikes im Gehirn), nicht den rohen verteilten Code. (13/16, nicht 16/16:
-die Modul-Online-Readouts liefern gelegentlich ein falsches Relais-Bit — Label-Rauschen; der Sprung
-6→13 ist dennoch eindeutig.)
+**Die eigentliche Lektion (eine Mess-Falle):** Module und Kombinierer sind *dieselbe* Operation,
+nur anders gemessen. `p_measure` (Offline-Perzeptron, **30 Wdh.**, 4 Punkte in vielen Dimensionen)
+meldet „4/4" — aber das ist **rausch-überschätzt**: mehr Mittelung (200 Wdh., sauberer Mittelwert)
+entlarvt, dass der mittlere Modulcode XOR *nicht* zuverlässig linear trennt. Behavioral/sauber
+gemessen ist das Basis-XOR auf diesem Substrat/Maßstab **marginal**, nicht solide — und Komposition
+kann eine marginale Basisoperation nicht stapeln.
+
+> **Korrektur:** eine frühere Version dieses Abschnitts meldete „B: 13/16 — kompositionelle Tiefe
+> knackt es". Das war ein **Artefakt**: der Online-Readout kollabierte zu einem konstanten Relais
+> (`[1111]`), worauf das Offline-Probe über 16 quasi-identische Punkte **Rauschen overfittete**.
+> Mit rigoroser Messung (Offline-Dekode-Relais, behavioral, Orakel-Kontrolle) verschwindet der
+> Effekt. So bleibt der Befund ehrlich: die Mehrschicht-/XOR-Robustheits-Wand ist real.
 
 ## Phase M: Emergente Neugier via Habituation (Stufe 2) — validiert
     docker compose run --rm build ./build/cllm --phase M
