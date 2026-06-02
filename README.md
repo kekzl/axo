@@ -203,9 +203,30 @@ Erfahrung, rein lokal gelernt. Das Fundament, an das die nächsten Stufen andock
 ### Zuschauen — `--watch`
     docker compose run --rm build ./build/cllm --watch
 
-Ein frisch geborenes Wesen lernt sehen + jagen und läuft dann **live in seiner 7×7-Welt** (ASCII,
-ein Frame pro Schritt): `O` = Wesen, `*` = Futter. Man sieht es zielstrebig jagen und fressen
-(~35 Mahlzeiten in 400 Schritten). Rein zum Anschauen — am besten interaktiv im Terminal starten.
+Schaut dem **ganzen lebenden Wesen** in Echtzeit zu (ASCII, ein Frame pro Schritt). Es lädt **sofort
+dein gespeichertes Wesen** (aus `being/`) — sonst wird eins geboren (mit sichtbarem Fortschritt).
+**Strg-C** beendet jederzeit sauber.
+
+Sichtbar ist die ganze Welt **und das Hirn**:
+
+```
+   cllm — das lebende Wesen   Schritt 25  Mahlzeiten 2  Energie [####------] 44 (hungrig)
+
+   . . . . O . .          O Wesen  * Futter  x Gift  ! Gefahr
+   . . . . . ! .          | hungrig — jagt Futter >
+   . . * . . . .
+                          == Hirn (feuernde Neuronen) ==
+                          Auge  x:..+###+..  y:..+###+..   (Ortszellen: wo ist Futter)
+                          Motor: N[####]< O[ ] S[ ] W[ ]   -> N (Richtung)
+                          Riecht: Futter GUT -> essen      (Symbol-Areal)
+                          Trieb:  Hunger [######----] -> JAGEN
+```
+
+Man sieht alles: **Energie/Hunger**, **Jagen** vs **neugieriges Erkunden** (wenn satt), die **Gefahr**
+(`!`, die es meidet), und vor allem die **Antizipation** — erscheint giftiges Futter, blinkt kurz ein
+`x` mit „riecht GIFT — läuft gar nicht erst hin". Im **Hirn-Panel** feuern live die Augen-Ortszellen
+(Futterrichtung), die Motor-Aktionsneuronen (Gewinner markiert), das Geruchs-/Wert-Symbol (GUT/GIFT)
+und der Hunger-Trieb.
 
 ## Phase S: Geerdete Symbole (Stufe 3) — validiert
     docker compose run --rm build ./build/cllm --phase S

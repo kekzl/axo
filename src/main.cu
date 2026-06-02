@@ -2821,20 +2821,53 @@ static int run_phaseX(){
 // fangen wir SIGINT ab und beenden die Schleife sauber.
 static volatile std::sig_atomic_t g_stop = 0;
 static void w_on_sigint(int){ g_stop = 1; }
-static void w_render(const World& w, int step, long meals, const char* status){
+static void w_bar(float frac){ int n=(int)(frac*10+0.5f); if(n<0)n=0; if(n>10)n=10;
+    std::printf("["); for(int i=0;i<10;++i) std::printf(i<n?"#":"-"); std::printf("]"); }
+// Momentaufnahme des Hirns fuer die Anzeige.
+struct BrainView { int dxr=0, dyr=0; long mcnt[4]={0,0,0,0}; bool hunting=false;
+                   int action=-1, smell=-1, token=-1; float hunger=0.0f; bool hungry=false; };
+static void w_render2(const World& w,long step,long meals,float energy,float Emax,
+                      int hazx,int hazy,int toxx,int toxy,const char* status,const BrainView& bv){
     std::printf("\033[2J\033[H");
-    std::printf("   cllm — das lebende Wesen      Schritt %3d   Mahlzeiten %ld\n\n", step, meals);
+    std::printf("   cllm — das lebende Wesen    Schritt %-4ld Mahlzeiten %-3ld Energie ", step, meals);
+    w_bar(energy/Emax); std::printf(" %3.0f%s\n\n", energy, energy<Emax*0.5f?" (hungrig)":" (satt)");
     for(int y=0;y<w.H;++y){ std::printf("   ");
-        for(int x=0;x<w.W;++x){
-            char c = (x==w.px&&y==w.py) ? 'O' : ((x==w.fx&&y==w.fy) ? '*' : '.');
+        for(int x=0;x<w.W;++x){ char c='.';
+            if(x==hazx&&y==hazy) c='!';
+            if(x==toxx&&y==toxy) c='x';
+            if(x==w.fx&&y==w.fy) c='*';
+            if(x==w.px&&y==w.py) c='O';
             std::printf("%c ", c); }
         std::printf("\n"); }
-    std::printf("\n   O = Wesen   * = Futter      | %s\n", status);
+    std::printf("\n   O Wesen   * Futter   x Gift   ! Gefahr    | %s\n", status);
+    // ---- Hirn sichtbar ----
+    const char* nm[4]={"N","O","S","W"};
+    std::printf("\n   == Hirn (feuernde Neuronen) ==\n");
+    auto bx=axis_marginal(bv.dxr,w.W-1,2*w.W-1,1.0f);
+    auto by=axis_marginal(bv.dyr,w.H-1,2*w.H-1,1.0f);
+    std::printf("   Auge  x:"); for(float v:bx) std::printf("%s", v>0.5f?"#":(v>0?"+":"."));
+    std::printf("  y:"); for(float v:by) std::printf("%s", v>0.5f?"#":(v>0?"+":"."));
+    std::printf("   (Ortszellen: wo ist Futter)\n");
+    if(bv.hunting){ long mx=bv.mcnt[0], mn=bv.mcnt[0];
+        for(int a=0;a<4;++a){ mx=std::max(mx,bv.mcnt[a]); mn=std::min(mn,bv.mcnt[a]); }
+        std::printf("   Motor:");
+        for(int a=0;a<4;++a){ int lv=(mx>mn)?(int)(4.0*(bv.mcnt[a]-mn)/(mx-mn)+0.5f):0;
+            std::printf(" %s[", nm[a]); for(int i=0;i<4;++i) std::printf(i<lv?"#":" ");
+            std::printf("]%s", a==bv.action?"<":" "); }
+        std::printf("  -> %s (Richtung)\n", bv.action>=0?nm[bv.action]:"?");
+    } else std::printf("   Motor: (ruht; Neugier steuert) -> %s\n", bv.action>=0?nm[bv.action]:"?");
+    if(bv.smell>=0) std::printf("   Riecht: %s   (Symbol-Areal, Token %d)\n",
+        bv.smell? "Futter GUT  -> essen" : "Futter GIFT -> meiden", bv.token);
+    else std::printf("   Riecht: -\n");
+    std::printf("   Trieb:  Hunger "); w_bar(bv.hunger);
+    std::printf(" -> %s\n", bv.hungry?"JAGEN":"ERKUNDEN");
     std::fflush(stdout);
 }
 static int run_watch(){
-    const int W=7,H=7,A=4, RW=2*W-1,RH=2*H-1,Mx=32,My=32, present=20;
-    const float on_hz=150.0f; int food_timeout=3*(W+H);
+    const int W=7,H=7,A=4, RW=2*W-1,RH=2*H-1,Mx=32,My=32, present=20, C=W*H;
+    const int objB=8, S_obj=6, R_obj=2*objB, hazx=W-2, hazy=1, food_timeout=3*(W+H);
+    const float on_hz=150.0f, Emax=100.0f, metab=1.0f, restore=30.0f, floor=0.1f, haz_cost=22.0f;
+    const int dx[4]={0,1,0,-1}, dy[4]={-1,0,1,0};
     std::vector<float> zx(RW,0.0f), zy(RH,0.0f);
     Network sx(axis_sensory_params(RW,Mx)), sy(axis_sensory_params(RH,My));
     sx.set_weights(init_weights(Mx,RW,0.1f,0.2f)); sx.normalize();
@@ -2842,15 +2875,20 @@ static int run_watch(){
     NetParams mp; mp.n_pre=Mx+My; mp.n_post=A; mp.w_inh=0.6f; mp.w_norm=0.2f*(Mx+My);
     mp.lif.v_thresh=0.15f; mp.stdp.a_plus=0.02f; mp.stdp.a_minus=0.015f; mp.stdp.w_max=1.0f;
     Network motor(mp); motor.set_weights(init_weights(A,Mx+My,0.15f,0.1f)); motor.normalize();
+    Network obj(s_grp_params(R_obj,S_obj)); LinReadout val(2,S_obj);
     unsigned long long rng=0x11FEull;
     World w{W,H, j_rng(rng,W),j_rng(rng,H), j_rng(rng,W),j_rng(rng,H)};
-    while(w.fx==w.px&&w.fy==w.py){ w.fx=j_rng(rng,W); w.fy=j_rng(rng,H); }
-    // Falls ein gespeichertes Wesen existiert: SOFORT laden (kein Warten). Sonst frisch geboren,
-    // mit sichtbarem Fortschritt (sonst sieht die stille Trainingsphase wie ein Haenger aus).
+    while((w.fx==w.px&&w.fy==w.py)||(w.fx==hazx&&w.fy==hazy)){ w.fx=j_rng(rng,W); w.fy=j_rng(rng,H); }
+    float energy=Emax;
+
+    // Gespeichertes Wesen SOFORT laden (kein Warten); sonst frisch geboren mit Fortschritt.
     bool loaded = load_brain(sx,"being/sx.bin",Mx,RW) && load_brain(sy,"being/sy.bin",My,RH)
                && load_brain(motor,"being/motor.bin",A,Mx+My);
     if (loaded) {
-        std::printf("Dein gespeichertes Wesen wacht auf — schau ihm beim Jagen zu!\n"); std::fflush(stdout);
+        if(!load_brain(obj,"being/obj.bin",S_obj,R_obj)){ obj.set_weights(init_weights(S_obj,R_obj,0.1f,0.2f)); obj.normalize(); }
+        load_vec("being/val.bin", val.w, val.b);
+        LifeMeta lm=load_meta("being/life.txt"); if(lm.energy>0) energy=lm.energy;
+        std::printf("Dein gespeichertes Wesen wacht auf — schau ihm beim Leben zu!\n"); std::fflush(stdout);
     } else {
         std::printf("Ein neues Wesen wird geboren:\n  Augen oeffnen "); std::fflush(stdout);
         for(int c=0;c<6;++c){ pretrain_2axis(sx,sy,w,rng,RW,RH,A,present,on_hz,1100,food_timeout,zx,zy);
@@ -2858,27 +2896,81 @@ static int run_watch(){
         std::printf("  jagen lernen "); std::fflush(stdout);
         for(int c=0;c<12;++c){ forage_2axis(sx,sy,motor,w,rng,RW,RH,A,present,on_hz,1200,true,food_timeout,0.02f,zx,zy);
             std::printf("."); std::fflush(stdout); }
+        obj.set_weights(init_weights(S_obj,R_obj,0.1f,0.2f)); obj.normalize();
+        std::vector<float> zO(R_obj,0.0f); unsigned long long orng=rng^0xCA7F00Dull;
+        for(int t=0;t<8000;++t){ int ty=j_rng(orng,2); auto a=s_sym_input(ty,2,objB,on_hz,orng);
+            for(int s=0;s<20;++s) obj.step_with_rates(a,true); obj.normalize();
+            for(int s=0;s<3;++s) obj.step_with_rates(zO,false); }
+        obj.set_theta(std::vector<float>(S_obj,0.0f));
         std::printf("  fertig!\n");
     }
+    auto Wobj=obj.get_weights();
+
+    // Ortszell-Areal fuer Neugier (Habituation) + Gefahr-Gedaechtnis (wie --live).
+    NetParams pp; pp.n_pre=C; pp.n_post=C; pp.w_inh=0.0f; pp.w_norm=0.0f;
+    pp.lif.v_thresh=0.15f; pp.lif.theta_plus=0.5f; pp.lif.tau_theta=4000.0f;
+    Network place(pp);
+    { std::vector<float> Wm((size_t)C*C,0.0f); for(int c=0;c<C;++c) Wm[(size_t)c*C+c]=3.0f; place.set_weights(Wm); }
+    auto habituate=[&](int cell){ std::vector<float> r(C,0.0f); r[cell]=on_hz; for(int s=0;s<6;++s) place.step_with_rates(r,false); };
+    std::vector<char> haz_known(C,0);
+    int ftype=0, cur_tok=0; long meals=0, step=0; int since=0;
+
     std::signal(SIGINT, w_on_sigint); std::signal(SIGTERM, w_on_sigint);
+
+    // Antizipatorisches Erscheinen: wittert den Typ; Giftiges wird kurz als 'x' gezeigt und gemieden.
+    auto spawn_food=[&](){
+        for(int tries=0; tries<6 && !g_stop; ++tries){
+            int ty=j_rng(rng,2); int fx,fy; do{fx=j_rng(rng,W);fy=j_rng(rng,H);}
+            while((fx==w.px&&fy==w.py)||(fx==hazx&&fy==hazy));
+            auto app=s_sym_input(ty,2,objB,on_hz,rng); int tok=s_gwin_w(Wobj,S_obj,R_obj,app);
+            std::vector<float> oneh((size_t)S_obj,0.0f); oneh[tok]=1.0f;
+            bool desperate=energy<10.0f;
+            bool pursue=(val.predict(oneh)==0)||desperate||(j_rng(rng,100)<6);
+            if(pursue||tries==5){ w.fx=fx; w.fy=fy; ftype=ty; cur_tok=tok; return; }
+            BrainView bv; bv.dxr=fx-w.px; bv.dyr=fy-w.py; bv.hunting=false; bv.action=-1;
+            bv.smell=0; bv.token=tok; bv.hunger=1.0f-energy/Emax; bv.hungry=energy<Emax*0.5f;
+            w_render2(w,step,meals,energy,Emax,hazx,hazy,fx,fy,"riecht GIFT (x) — laeuft gar nicht erst hin",bv);
+            std::this_thread::sleep_for(std::chrono::milliseconds(600));
+        }
+    };
+    spawn_food(); habituate(w.py*W+w.px);
     std::printf("\n=== Es lebt! (Strg-C zum Beenden) ===\n"); std::fflush(stdout);
     std::this_thread::sleep_for(std::chrono::milliseconds(900));
-    long meals=0; int since=0;
-    for(int step=0; !g_stop; ++step){
-        auto xin=axis_marginal(w.fx-w.px,w.W-1,RW,on_hz);
-        auto yin=axis_marginal(w.fy-w.py,w.H-1,RH,on_hz);
-        std::vector<long> cnt(A,0);
-        for(int s=0;s<present;++s){ sx.step_with_rates(xin,false); sy.step_with_rates(yin,false);
-            motor.step_with_pre_spikes(cat_spikes(sx.post_spikes(),sy.post_spikes()),false);
-            auto sp=motor.post_spikes(); for(int a=0;a<A;++a) cnt[a]+=sp[a]; }
-        int action=0; for(int a=1;a<A;++a) if(cnt[a]>cnt[action]) action=a;
-        int od=j_manhattan(w); j_move(w,action);
-        bool ate=(w.px==w.fx&&w.py==w.fy);
-        const char* st = ate ? "frisst!  *nom*" : (j_manhattan(w)<od ? "jagt Futter  >" : "sucht ...");
-        w_render(w, step, meals + (ate?1:0), st);
-        std::this_thread::sleep_for(std::chrono::milliseconds(130));
-        if(ate || ++since>food_timeout){ if(ate)++meals;
-            do{ w.fx=j_rng(rng,W); w.fy=j_rng(rng,H); }while(w.fx==w.px&&w.fy==w.py); since=0; }
+
+    for(step=0; !g_stop; ++step){
+        float hunger=1.0f-energy/Emax; if(hunger<0)hunger=0; bool hungry=hunger>0.5f;
+        int action; const char* mode; std::vector<long> mcnt(A,0);
+        if(hungry){                                          // JAGEN
+            float sal=floor+(1.0f-floor)*hunger;
+            auto xin=axis_marginal(w.fx-w.px,w.W-1,RW,on_hz); auto yin=axis_marginal(w.fy-w.py,w.H-1,RH,on_hz);
+            for(auto&v:xin)v*=sal; for(auto&v:yin)v*=sal;
+            for(int s=0;s<present;++s){ sx.step_with_rates(xin,false); sy.step_with_rates(yin,false);
+                motor.step_with_pre_spikes(cat_spikes(sx.post_spikes(),sy.post_spikes()),false);
+                auto sp=motor.post_spikes(); for(int a=0;a<A;++a)mcnt[a]+=sp[a]; }
+            action=0; for(int a=1;a<A;++a) if(mcnt[a]>mcnt[action])action=a;
+            mode="hungrig — jagt Futter  >";
+        } else {                                             // NEUGIER
+            auto theta=place.get_theta(); float best=-1e9f; int ba=-1;
+            for(int a=0;a<A;++a){ int tx=w.px+dx[a],ty=w.py+dy[a]; if(tx<0||tx>=W||ty<0||ty>=H)continue;
+                int cell=ty*W+tx; if(haz_known[(size_t)cell])continue; float nov=-theta[cell]; if(nov>best){best=nov;ba=a;} }
+            action=(ba<0||j_rng(rng,12)==0)?j_rng(rng,A):ba;
+            mode="satt — erkundet aus Neugier";
+        }
+        { int tx=w.px+dx[action],ty=w.py+dy[action];                       // Gefahr-Reflex
+          if(tx>=0&&tx<W&&ty>=0&&ty<H&&haz_known[(size_t)ty*W+tx]){
+            for(int a=0;a<A;++a){int nx=w.px+dx[a],ny=w.py+dy[a]; if(nx>=0&&nx<W&&ny>=0&&ny<H&&!haz_known[(size_t)ny*W+nx]){action=a;break;}}}}
+        j_move(w,action); int cur=w.py*W+w.px; bool ate=(w.px==w.fx&&w.py==w.fy);
+        habituate(cur); energy-=metab;
+        const char* status=mode;
+        if(w.px==hazx&&w.py==hazy){ energy-=haz_cost; haz_known[(size_t)cur]=1; status="AUTSCH! Gefahr — gemerkt, kuenftig gemieden"; }
+        if(ate){ energy+=restore; if(energy>Emax)energy=Emax; ++meals; status="frisst! *nom*  (+Energie)"; }
+        BrainView bv; bv.dxr=w.fx-w.px; bv.dyr=w.fy-w.py; bv.hunting=hungry; bv.action=action;
+        for(int a=0;a<A;++a) bv.mcnt[a]=mcnt[a]; bv.hunger=hunger; bv.hungry=hungry;
+        { std::vector<float> oh((size_t)S_obj,0.0f); oh[cur_tok]=1.0f; bv.smell=(val.predict(oh)==0)?1:0; bv.token=cur_tok; }
+        w_render2(w,step,meals,energy,Emax,hazx,hazy,-1,-1,status,bv);
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        if(ate){ spawn_food(); since=0; } else if(++since>food_timeout){ spawn_food(); since=0; }
+        if(energy<=0.0f) energy=Emax*0.5f;
     }
     std::printf("\n   Tschuess! Gelebt: %ld Mahlzeiten.\n", meals);
     return 0;
