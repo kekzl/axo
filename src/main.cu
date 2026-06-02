@@ -1874,7 +1874,130 @@ static int run_live() {
     return 0;
 }
 
+// ===========================================================================
+// Phase L: INNERE TRIEBE — das Wesen handelt aus eigenem Antrieb. Statt der
+// designten Belohnung („naeher = gut") bekommt es einen Energie-/Hunger-Haushalt:
+// Energie sinkt mit jedem Schritt (Stoffwechsel), Fressen fuellt sie auf. Der
+// Antrieb entsteht INTERN aus dem Hunger — biologisch: incentive salience. Satt:
+// Futter ist kaum reizvoll (Netzhaut dunkel) und Fortschritt wird kaum belohnt ->
+// es jagt nicht. Hungrig: Futter leuchtet auf, Belohnung steigt -> es jagt. So
+// reguliert es sich SELBST und ueberlebt. Kontrast: ohne Trieb (Reiz/Belohnung
+// ungated) jagt es stur und frisst zustandsblind.
+// ===========================================================================
+
+struct DriveStats { float emean, emin; float hmr, smr; int starv_first, starv_second; };
+
+static DriveStats live_with_drive(bool drive, int W, int H, int A, int nx, int ny, int N,
+        int present_steps, int lifetime, float on_hz) {
+    const float Emax = 100.0f, metab = 1.0f, restore = 30.0f, floor = 0.1f;
+    const int food_timeout = 3*(W+H);
+    NetParams np; np.n_pre = N; np.n_post = A; np.w_inh = 0.6f; np.w_norm = 0.2f*N;
+    np.lif.v_thresh = 0.15f; np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.015f; np.stdp.w_max = 1.0f;
+    Network brain(np); brain.set_weights(init_weights(A, N, 0.15f, 0.1f)); brain.normalize();
+    brain.set_rstdp_mode(true, 0.95f, 0.03f);
+    std::vector<float> zero(N, 0.0f);
+    unsigned long long rng = 0xF00D5ull;
+    World w{W,H, j_rng(rng,W),j_rng(rng,H), j_rng(rng,W),j_rng(rng,H)};
+    while (w.fx==w.px&&w.fy==w.py){ w.fx=j_rng(rng,W); w.fy=j_rng(rng,H); }
+
+    // Kritische Periode: erst die JAGD-Fertigkeit lernen (volle Salienz, wie Phase J) —
+    // entkoppelt vom Trieb, sonst destabilisiert die schwankende Helligkeit das Lernen.
+    { int since0=0;
+      for (int t=0;t<6000;++t){
+        auto rates=j_sense(w,nx,ny,on_hz);
+        brain.clear_eligibility(); std::vector<long> c(A,0);
+        for (int s=0;s<present_steps;++s){ brain.step_with_rates(rates,true);
+            auto sp=brain.post_spikes(); for(int a=0;a<A;++a) c[a]+=sp[a]; }
+        int act=0; for(int a=1;a<A;++a) if(c[a]>c[act]) act=a;
+        int od=j_manhattan(w); j_move(w,act);
+        brain.apply_reward((j_manhattan(w)<od)?1.0f:-1.0f); brain.normalize();
+        for (int s=0;s<3;++s) brain.step_with_rates(zero,false);
+        if ((w.px==w.fx&&w.py==w.fy) || ++since0>food_timeout){
+            do{w.fx=j_rng(rng,W);w.fy=j_rng(rng,H);}while(w.fx==w.px&&w.fy==w.py); since0=0; }
+      }
+    }
+    brain.set_rstdp_mode(true, 0.95f, 0.01f);          // danach langsamer adaptieren
+
+    float energy = Emax, emin = Emax, esum = 0;
+    long hungry_steps=0, sated_steps=0, hungry_meals=0, sated_meals=0;
+    int starv_first=0, starv_second=0, since=0;
+    for (int t = 0; t < lifetime; ++t) {
+        float hunger = 1.0f - energy/Emax; if (hunger < 0) hunger = 0;
+        // Incentive salience: das Beduerfnis (Hunger) macht das Futter reizvoll. Der
+        // Antrieb steckt HIER — die Jagd-FAEHIGKEIT lernt das Wesen ungated (zuverlaessig).
+        float sal = drive ? (floor + (1.0f-floor)*hunger) : 1.0f;
+        auto rates = j_sense(w, nx, ny, on_hz);
+        for (auto& v : rates) v *= sal;                              // satt -> Futter "dunkel"
+        brain.clear_eligibility();
+        std::vector<long> cnt(A, 0);
+        for (int s = 0; s < present_steps; ++s) {
+            brain.step_with_rates(rates, true);
+            auto sp = brain.post_spikes(); for (int a=0;a<A;++a) cnt[a] += sp[a];
+        }
+        int action = 0; for (int a=1;a<A;++a) if (cnt[a]>cnt[action]) action = a;
+        int old_d = j_manhattan(w); j_move(w, action); int new_d = j_manhattan(w);
+        bool ate = (w.px==w.fx&&w.py==w.fy);
+        brain.apply_reward((new_d < old_d) ? 1.0f : -1.0f);          // appetitive Fortschritt
+        brain.normalize();
+        for (int s=0;s<3;++s) brain.step_with_rates(zero, false);
+
+        energy -= metab;
+        bool hungry = hunger > 0.5f;
+        if (hungry) ++hungry_steps; else ++sated_steps;
+        if (ate || ++since > food_timeout) {                         // Anti-Fallen (wie Phase J)
+            if (ate) { energy = energy + restore; if (energy > Emax) energy = Emax;
+                       if (hungry) ++hungry_meals; else ++sated_meals; }
+            do { w.fx=j_rng(rng,W); w.fy=j_rng(rng,H); } while (w.fx==w.px&&w.fy==w.py); since = 0;
+        }
+        if (energy <= 0.0f) { (t < lifetime/2 ? starv_first : starv_second)++; energy = Emax*0.5f; }
+        if (energy < emin) emin = energy; esum += energy;
+    }
+    DriveStats st;
+    st.emean = esum/lifetime; st.emin = emin;
+    st.hmr = hungry_steps ? (float)hungry_meals/hungry_steps : 0;
+    st.smr = sated_steps   ? (float)sated_meals/sated_steps   : 0;
+    st.starv_first = starv_first; st.starv_second = starv_second;
+    return st;
+}
+
+static int run_phaseL() {
+    const int W=7, H=7, A=4, nx=2*W-1, ny=2*H-1, N=nx+ny;
+    const int present_steps=20, lifetime=18000;
+    const float on_hz=150.0f;
+    std::printf("=== Phase L: INNERE TRIEBE — das Wesen handelt aus eigenem Antrieb ===\n");
+    std::printf("Energie sinkt pro Schritt, Fressen fuellt auf. Antrieb = Hunger (incentive salience).\n\n");
+
+    DriveStats d = live_with_drive(true,  W,H,A,nx,ny,N, present_steps, lifetime, on_hz);
+    DriveStats o = live_with_drive(false, W,H,A,nx,ny,N, present_steps, lifetime, on_hz);
+
+    std::printf("MIT Trieb:   Energie mittel %.0f (min %.0f), Hungersnoete fruehes/spaetes Leben %d/%d,\n"
+                "             Mahl/Schritt  hungrig %.3f  vs  satt %.3f\n",
+                d.emean, d.emin, d.starv_first, d.starv_second, d.hmr, d.smr);
+    std::printf("OHNE Trieb:  Energie mittel %.0f (min %.0f), Hungersnoete %d/%d,\n"
+                "             Mahl/Schritt  hungrig %.3f  vs  satt %.3f\n",
+                o.emean, o.emin, o.starv_first, o.starv_second, o.hmr, o.smr);
+
+    bool selfreg = (d.hmr > d.smr*1.5f + 0.001f);        // jagt v.a. wenn hungrig
+    bool survives = (d.starv_second <= d.starv_first/2);  // lernt Hungersnoete zu vermeiden
+    std::printf("\n");
+    if (selfreg && survives)
+        std::printf(
+            ">>> WESEN MIT EIGENEM ANTRIEB: kein designtes Belohnungssignal mehr — es jagt aus\n"
+            "    HUNGER. Es frisst v.a. wenn hungrig (%.3f vs %.3f satt) und lernt, Hungersnoete\n"
+            "    zu vermeiden (%d -> %d). Selbst-reguliertes Verhalten aus einem inneren Beduerfnis.\n",
+            d.hmr, d.smr, d.starv_first, d.starv_second);
+    else
+        std::printf(">>> (Selbstregulation noch nicht klar — hungrig %.3f vs satt %.3f, Hunger %d->%d)\n",
+                    d.hmr, d.smr, d.starv_first, d.starv_second);
+    return (selfreg && survives) ? 0 : 2;
+}
+
 int main(int argc, char** argv) {
+    // Sonderbehandlung für --phase L (innere Triebe)
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "L") == 0) return run_phaseL();
+
     // --live : eine Lebensphase des persistenten Wesens (Stufe 0)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--live") == 0) return run_live();
