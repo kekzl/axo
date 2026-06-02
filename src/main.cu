@@ -2840,9 +2840,23 @@ static int run_watch(){
     unsigned long long rng=0x11FEull;
     World w{W,H, j_rng(rng,W),j_rng(rng,H), j_rng(rng,W),j_rng(rng,H)};
     while(w.fx==w.px&&w.fy==w.py){ w.fx=j_rng(rng,W); w.fy=j_rng(rng,H); }
-    std::printf("Das Wesen wird geboren — es lernt sehen und jagen ...\n"); std::fflush(stdout);
-    pretrain_2axis(sx,sy,w,rng,RW,RH,A,present,on_hz,8000,food_timeout,zx,zy);
-    forage_2axis(sx,sy,motor,w,rng,RW,RH,A,present,on_hz,18000,true,food_timeout,0.02f,zx,zy);
+    // Falls ein gespeichertes Wesen existiert: SOFORT laden (kein Warten). Sonst frisch geboren,
+    // mit sichtbarem Fortschritt (sonst sieht die stille Trainingsphase wie ein Haenger aus).
+    bool loaded = load_brain(sx,"being/sx.bin",Mx,RW) && load_brain(sy,"being/sy.bin",My,RH)
+               && load_brain(motor,"being/motor.bin",A,Mx+My);
+    if (loaded) {
+        std::printf("Dein gespeichertes Wesen wacht auf — schau ihm beim Jagen zu!\n"); std::fflush(stdout);
+    } else {
+        std::printf("Ein neues Wesen wird geboren:\n  Augen oeffnen "); std::fflush(stdout);
+        for(int c=0;c<6;++c){ pretrain_2axis(sx,sy,w,rng,RW,RH,A,present,on_hz,1100,food_timeout,zx,zy);
+            std::printf("."); std::fflush(stdout); }
+        std::printf("  jagen lernen "); std::fflush(stdout);
+        for(int c=0;c<12;++c){ forage_2axis(sx,sy,motor,w,rng,RW,RH,A,present,on_hz,1200,true,food_timeout,0.02f,zx,zy);
+            std::printf("."); std::fflush(stdout); }
+        std::printf("  fertig!\n");
+    }
+    std::printf("\n=== Es lebt! (Strg-C zum Beenden) ===\n"); std::fflush(stdout);
+    std::this_thread::sleep_for(std::chrono::milliseconds(900));
     long meals=0; int since=0;
     for(int step=0; step<400; ++step){
         auto xin=axis_marginal(w.fx-w.px,w.W-1,RW,on_hz);
