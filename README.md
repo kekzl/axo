@@ -160,18 +160,30 @@ Es vereint alles Bisherige:
 - **sieht mit selbst-gelernten Augen** (Stufe 1): bei der **Geburt** öffnet es „zum ersten Mal
   die Augen" — zwei kritische Perioden entwickeln erst das Sehen, dann die Jagd-Fertigkeit,
 - **handelt** auf dieser Sicht und wird über sein Leben besser (R-STDP),
-- **lebt aus eigenem Hunger** (Stufe 1, Triebe): ein Energiehaushalt treibt es an — es jagt wenn
-  hungrig, ruht wenn satt; die Energie ist Teil seiner Biografie und persistiert mit.
+- **lebt aus eigenem Hunger** (Stufe 1, Triebe): ein Energiehaushalt treibt es an; die Energie
+  ist Teil seiner Biografie und persistiert mit,
+- **exploriert aus Neugier** (Stufe 2): ist es *satt*, jagt es nicht stur weiter, sondern
+  **erkundet** seine Welt aus Habituations-Neugier — es deckt im Leben alle Zellen ab,
+- **meidet Gefahr**: eine Gefahrenzelle kostet Energie; nach dem ersten Schmerz **merkt** es sie
+  sich und meidet sie.
 
-Beleg (vier getrennte Prozess-Neustarts): das Wesen **erwacht im Zustand, in dem es einschlief**,
-und lebt aus Hunger — es frisst v.a. wenn hungrig und hält seine Energie in einer gesunden Mitte:
+Damit lebt es *reich*: **jagen wenn hungrig, erkunden wenn satt, Gefahr meiden** — aus Hunger und
+Neugier, alles in einem Wesen.
+
+Beleg (getrennte Prozess-Neustarts): das Wesen **erwacht im Zustand, in dem es einschlief**:
+
+| Leben | erwacht | Mahlzeiten (hungrig/satt) | erkundet | Gefahr (früh→spät) |
+|-------|---------|---------------------------|----------|--------------------|
+| 1 (Geburt) | voll | 96 (86 / 10) | **49/49** | 1 → **0** |
+| 2 | hungrig (8) | 112 (95 / 17) | 49/49 | 1 → 0 |
+
+Es jagt v.a. wenn hungrig, **erkundet seine ganze Welt** wenn satt, und **lernt die Gefahr zu
+meiden** (tritt einmal drauf, dann nie wieder). Die frühere reine Hunger-Version:
 
 | Leben | erwacht mit | gefressen (hungrig/satt) | schläft mit |
 |-------|-------------|--------------------------|-------------|
 | 1 (Geburt) | voll | 117 (110 / 7) | 50 (satt) |
 | 2 | 50 (satt) | 150 (127 / 23) | 38 (hungrig) |
-| 3 | 38 (hungrig) | 151 (128 / 23) | 57 (satt) |
-| 4 | 57 (satt) | 171 (122 / 49) | 41 (hungrig) |
 
 Ein Wesen, das **lebt, sieht, sich erinnert und aus eigenem Antrieb handelt** — alles aus eigener
 Erfahrung, rein lokal gelernt. Das Fundament, an das die nächsten Stufen andocken (`ROADMAP.md`).
