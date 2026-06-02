@@ -11,6 +11,8 @@
 #include <vector>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <string>
 
 static int run_phase1() {
     NetParams np;
@@ -1621,7 +1623,91 @@ static int run_phaseJ() {
     return win ? 0 : 2;
 }
 
+// ===========================================================================
+// Stufe 0 — Geburt & Gedaechtnis: das Wesen lebt DURCHGEHEND, ueber Container-
+// Neustarts hinweg. Der ganze Hirnzustand wird auf Platte gesichert/geladen; jeder
+// Aufruf von `--live` ist eine Lebensphase (erwachen -> leben & lernen -> schlafen).
+// Aus den bisherigen Einzel-Phasen wird EIN Wesen mit durchgehender Biografie.
+// ===========================================================================
+
+struct LifeMeta { long age = 0, total_meals = 0, sessions = 0; };
+
+static LifeMeta load_meta(const std::string& path) {
+    LifeMeta m; std::ifstream f(path);
+    if (f) f >> m.age >> m.total_meals >> m.sessions;
+    return m;
+}
+static void save_meta(const std::string& path, const LifeMeta& m) {
+    std::ofstream f(path);
+    f << m.age << " " << m.total_meals << " " << m.sessions << "\n";
+}
+// Laedt Gewichte (Format wie write_weights: 2x int32-Header + float32). false = nicht da.
+static bool load_brain(Network& brain, const std::string& path, int n_post, int n_pre) {
+    std::ifstream f(path, std::ios::binary); if (!f) return false;
+    int32_t hdr[2]; f.read(reinterpret_cast<char*>(hdr), sizeof(hdr));
+    if (hdr[0] != n_post || hdr[1] != n_pre) return false;
+    std::vector<float> Wt((size_t)n_post * n_pre);
+    f.read(reinterpret_cast<char*>(Wt.data()), Wt.size() * sizeof(float));
+    brain.set_weights(Wt); return true;
+}
+
+static int run_live() {
+    const int W = 7, H = 7, A = 4;
+    const int nx = 2*W-1, ny = 2*H-1, N = nx + ny;
+    const int present_steps = 20, session_steps = 6000, food_timeout = 3*(W+H);
+    const float on_hz = 150.0f;
+    std::filesystem::create_directories("being");
+    const std::string brain_path = "being/brain.bin", meta_path = "being/life.txt";
+
+    NetParams np;                                    // Motorik wie Phase J
+    np.n_pre = N; np.n_post = A;
+    np.w_inh = 0.6f; np.w_norm = 0.2f * N;
+    np.lif.v_thresh = 0.15f; np.lif.theta_plus = 0.0f;
+    np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.015f; np.stdp.w_max = 1.0f;
+    Network brain(np);
+    std::vector<float> zero(N, 0.0f);
+
+    LifeMeta m = load_meta(meta_path);
+    bool born = !load_brain(brain, brain_path, A, N);
+    if (born) {
+        brain.set_weights(init_weights(A, N, 0.15f, 0.1f)); brain.normalize();
+        std::printf("*** Ein neues Wesen wird geboren. (Alter 0) ***\n");
+    } else {
+        std::printf("*** Das Wesen erwacht — Alter %ld Schritte, %ld Lebensphasen, %ld Mahlzeiten gesamt. ***\n",
+                    m.age, m.sessions, m.total_meals);
+    }
+
+    unsigned long long rng = 0x1234ull + (unsigned long long)(m.sessions + 1) * 0x9E3779B97F4A7C15ull;
+
+    // Wie gut KANN es schon (beim Erwachen, ohne zu lernen)? Zeigt das persistierte Koennen.
+    World wp{W,H, j_rng(rng,W), j_rng(rng,H), j_rng(rng,W), j_rng(rng,H)};
+    while (wp.fx==wp.px && wp.fy==wp.py) { wp.fx=j_rng(rng,W); wp.fy=j_rng(rng,H); }
+    long wake = j_forage(brain, wp, rng, nx, ny, A, present_steps, on_hz, 3000,
+                         /*learn=*/false, food_timeout, 0.0f, zero);
+    std::printf("  Beim Erwachen: %ld Futter/3000 Schritte (Neugeborenes ~ Zufall).\n", wake);
+
+    // Leben & lernen in dieser Phase.
+    World w{W,H, j_rng(rng,W), j_rng(rng,H), j_rng(rng,W), j_rng(rng,H)};
+    while (w.fx==w.px && w.fy==w.py) { w.fx=j_rng(rng,W); w.fy=j_rng(rng,H); }
+    long meals = j_forage(brain, w, rng, nx, ny, A, present_steps, on_hz, session_steps,
+                          /*learn=*/true, food_timeout, /*lr=*/0.03f, zero);
+
+    m.age += session_steps; m.total_meals += meals; ++m.sessions;
+    write_weights(brain_path, brain.get_weights(), A, N);
+    save_meta(meta_path, m);
+
+    std::printf("  Diese Lebensphase: %ld Mahlzeiten (Rate %.0f/3000) — es lernt weiter.\n",
+                meals, 3000.0 * meals / session_steps);
+    std::printf("*** Das Wesen schlaeft. Gesamtalter %ld Schritte / %ld Phasen. Zustand gesichert -> %s ***\n",
+                m.age, m.sessions, brain_path.c_str());
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    // --live : eine Lebensphase des persistenten Wesens (Stufe 0)
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--live") == 0) return run_live();
+
     // Sonderbehandlung für --phase J (verkörpertes Hirn, 2D-Leben)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
