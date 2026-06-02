@@ -13,6 +13,8 @@
 #include <cmath>
 #include <filesystem>
 #include <string>
+#include <thread>
+#include <chrono>
 
 static int run_phase1() {
     NetParams np;
@@ -2485,7 +2487,190 @@ static int run_phasePc() {
     return 0;
 }
 
+// ===== Phase S: GEERDETE SYMBOLE (Stufe 3) =================================
+// Ein diskretes inneres Token emergiert UNUEBERWACHT aus dem Sinnesstrom und macht eine
+// NICHTLINEARE Kategorie (Merkmal1 XOR Merkmal2 -> ANNAEHERN/MEIDEN) handlungsfaehig — die
+// Erdung der Pc-Lehre (quantisierter Inter-Areal-Relais). Ehrliche Metrik: M1 Emergenz+
+// Entsprechung (Reinheit/NMI, Labels nur zur Auswertung), M2 kausale Erdung via Ablation
+// (Symbol-Agent >> Roh-Agent ~ Zufalls-Token-Agent).
+static double s_rnd(unsigned long long& s){ s=s*6364136223846793005ull+1442695040888963407ull;
+    return (double)((s>>11)&0xFFFFFull)/(double)0x100000ull; }
+// Retina-Kodierung: 2 Merkmale, je Wert ueber einen Block aktiv (verrauscht). 4 Bloecke total.
+static std::vector<float> s_input(int f1,int f2,int B,float on_hz,unsigned long long& rng){
+    int R=4*B; std::vector<float> r(R,0.0f);
+    int on1=(f1?1:0), on2=2+(f2?1:0);
+    for(int blk=0;blk<4;++blk){ bool act=(blk==on1)||(blk==on2);
+        for(int i=0;i<B;++i){ double p=act?0.85:0.12; if(s_rnd(rng)<p) r[(size_t)blk*B+i]=on_hz; } }
+    return r;
+}
+// Entwirrte Merkmals-Gruppe: WTA-Areal ueber EIN Merkmal (dessen 2 Bloecke). Clustert nur 2
+// distinkte Moden (Block aktiv = Wert 0 vs 1) -> zuverlaessig (wie Ortszellen). v_thresh niedrig.
+// Habituation MIT Abklingen (tau_theta klein, per Memory): bricht das Monopol ("dead unit"), klingt
+// aber ab -> haengt im Betrieb nicht nach. v_thresh niedrig (1 Block = der Wert ist das Signal).
+static NetParams s_grp_params(int half,int Sg){ NetParams np; np.n_pre=half; np.n_post=Sg;
+    np.w_inh=0.4f; np.w_norm=0.6f*half; np.lif.v_thresh=0.15f;
+    np.lif.theta_plus=0.025f; np.lif.tau_theta=1500.0f;
+    np.stdp.a_plus=0.012f; np.stdp.a_minus=0.009f; np.stdp.w_max=1.0f; return np; }
+// Auslesen: theta vor jeder Praesentation nullen -> frischer, stabiler Gewinner (kein Rest-Fatigue);
+// Token = Zelle mit den meisten Spikes in den ersten Schritten (vor Ermuedung).
+static int s_gwin(Network& g,const std::vector<float>& slice,int Sg,int window,const std::vector<float>& z){
+    g.set_theta(std::vector<float>(Sg,0.0f));
+    std::vector<long> c(Sg,0);
+    for(int s=0;s<window;++s){ g.step_with_rates(slice,false); auto sp=g.post_spikes(); for(int j=0;j<Sg;++j)c[j]+=sp[j]; }
+    for(int s=0;s<3;++s) g.step_with_rates(z,false);
+    int t=0; for(int j=1;j<Sg;++j) if(c[j]>c[t])t=j; return t;
+}
+// Gebundenes Token = (Gewinner g1, Gewinner g2) -> Index in [0, Sg*Sg). Die Merkmals-Detektoren
+// EMERGIEREN unueberwacht; die Bindung (Konjunktion) ist als quantisierter Index GELIEFERT — wie
+// die Paarung in Pc / die x/y-Achsen beim Sehen. Die XOR-Nichtlinearitaet macht der Motor.
+static int s_token2(Network& g1,Network& g2,const std::vector<float>& raw,int B,int Sg,int window,
+                    const std::vector<float>& zh){
+    std::vector<float> s1(raw.begin(), raw.begin()+2*B), s2(raw.begin()+2*B, raw.end());
+    return s_gwin(g1,s1,Sg,window,zh)*Sg + s_gwin(g2,s2,Sg,window,zh);
+}
+// Ein Agent (mode 0=Symbol-Token, 1=rohe Retina, 2=Zufalls-Token): trainiert Motor per R-STDP
+// auf ANNAEHERN(0)/MEIDEN(1) = (f1^f2), liefert Korrekt-Aktionsrate im Eval.
+static double s_run_agent(int mode,Network& g1,Network& g2,int B,int Sg,int window,int present,float on_hz,
+                          int n_train,int n_eval,unsigned long long seed){
+    int R=4*B, ST=Sg*Sg; int dim=(mode==1)?R:ST;
+    LinReadout rd(2,dim);                       // raten-basierter Delta-Readout (statt WTA-Pathologie)
+    std::vector<float> zh(2*B,0.0f);
+    auto build_in=[&](int f1,int f2,unsigned long long& rng)->std::vector<float>{
+        auto raw=s_input(f1,f2,B,on_hz,rng);
+        if(mode==1) return raw;                 // Roh: linearer Readout ueber Retina -> XOR unloesbar
+        int tok=(mode==2)?(int)(s_rnd(rng)*ST)%ST : s_token2(g1,g2,raw,B,Sg,window,zh);
+        std::vector<float> oneh((size_t)ST,0.0f); oneh[tok]=1.0f; return oneh; };
+    unsigned long long rng=seed;
+    for(int t=0;t<n_train;++t){ int f1=(int)(s_rnd(rng)>0.5), f2=(int)(s_rnd(rng)>0.5);
+        auto in=build_in(f1,f2,rng); rd.train(in,(f1^f2),0.1f); }
+    rng=seed^0xABCDEFull; long ok=0;
+    for(int t=0;t<n_eval;++t){ int f1=(int)(s_rnd(rng)>0.5), f2=(int)(s_rnd(rng)>0.5);
+        auto in=build_in(f1,f2,rng); if(rd.predict(in)==(f1^f2)) ++ok; }
+    return (double)ok/n_eval;
+}
+static int run_phaseS(){
+    const int B=8, R=4*B, Sg=4, ST=Sg*Sg, window=20, present=20;
+    const float on_hz=150.0f;
+    std::printf("=== Phase S: GEERDETE SYMBOLE (Stufe 3) ===\n");
+    std::printf("Kategorie = Merkmal1 XOR Merkmal2 (nichtlinear). Symbol = gebundenes Token entwirrter Merkmale.\n");
+    std::printf("Metrik: M1 Emergenz+Entsprechung (Reinheit/NMI), M2 kausale Erdung (Ablation+Zufallskontrolle).\n\n");
+
+    // Zwei Merkmals-Gruppen UNUEBERWACHT selbstorganisieren (je nur die 2 Bloecke ihres Merkmals).
+    Network g1(s_grp_params(2*B,Sg)), g2(s_grp_params(2*B,Sg));
+    g1.set_weights(init_weights(Sg,2*B,0.1f,0.2f)); g1.normalize();
+    g2.set_weights(init_weights(Sg,2*B,0.1f,0.2f,777u)); g2.normalize();
+    std::vector<float> zh(2*B,0.0f);
+    unsigned long long rng=0x53C0DEull;
+    for(int t=0;t<10000;++t){ int f1=(int)(s_rnd(rng)>0.5), f2=(int)(s_rnd(rng)>0.5);
+        auto raw=s_input(f1,f2,B,on_hz,rng);
+        std::vector<float> s1(raw.begin(),raw.begin()+2*B), s2(raw.begin()+2*B,raw.end());
+        for(int s=0;s<window;++s){ g1.step_with_rates(s1,true); g2.step_with_rates(s2,true); }
+        g1.normalize(); g2.normalize();
+        for(int s=0;s<3;++s){ g1.step_with_rates(zh,false); g2.step_with_rates(zh,false); } }
+    g1.set_theta(std::vector<float>(Sg,0.0f)); g2.set_theta(std::vector<float>(Sg,0.0f));
+
+    // M1: Konfusion Token x Kombi (Labels NUR zur Auswertung) + Pro-Gruppe-Diagnose (g1->f1, g2->f2).
+    const int neval=800; std::vector<std::vector<long>> conf(ST, std::vector<long>(4,0));
+    unsigned long long er=0xE7A1ull; std::vector<long> tokuse(ST,0);
+    std::vector<std::vector<long>> c1(Sg,std::vector<long>(2,0)), c2(Sg,std::vector<long>(2,0));
+    for(int t=0;t<neval;++t){ int f1=(int)(s_rnd(er)>0.5), f2=(int)(s_rnd(er)>0.5);
+        auto raw=s_input(f1,f2,B,on_hz,er);
+        std::vector<float> s1(raw.begin(),raw.begin()+2*B), s2(raw.begin()+2*B,raw.end());
+        int w1=s_gwin(g1,s1,Sg,window,zh), w2=s_gwin(g2,s2,Sg,window,zh);
+        c1[w1][f1]++; c2[w2][f2]++;
+        int tok=w1*Sg+w2; conf[tok][f1+2*f2]++; tokuse[tok]++; }
+    auto gpure=[&](std::vector<std::vector<long>>& c){ double p=0; for(int j=0;j<Sg;++j){ long m=std::max(c[j][0],c[j][1]); p+=m; } return p/neval; };
+    std::printf("Diagnose: g1->f1 Reinheit=%.2f, g2->f2 Reinheit=%.2f\n", gpure(c1), gpure(c2));
+    long tot=neval; double pure=0; int used=0;
+    for(int j=0;j<ST;++j){ if(tokuse[j]==0) continue; ++used; long mx=0; for(int c=0;c<4;++c) mx=std::max(mx,conf[j][c]); pure+=mx; }
+    pure/=tot;
+    double I=0, Hc=0; double pc[4]={0,0,0,0};
+    for(int c=0;c<4;++c){ long s=0; for(int j=0;j<ST;++j) s+=conf[j][c]; pc[c]=(double)s/tot; if(pc[c]>0) Hc-=pc[c]*std::log(pc[c]); }
+    for(int j=0;j<ST;++j){ if(tokuse[j]==0) continue; double pt=(double)tokuse[j]/tot;
+        for(int c=0;c<4;++c){ if(conf[j][c]==0) continue; double pjc=(double)conf[j][c]/tot;
+            I+=pjc*std::log(pjc/(pt*pc[c])); } }
+    double nmi = (Hc>0)? I/Hc : 0.0;
+    std::printf("M1: aktive Token=%d/%d, Reinheit(Token->Kombi)=%.2f, NMI(Token;Kombi)=%.2f\n",
+                used, ST, pure, nmi);
+
+    // M2: drei Agenten, gleiche Trial-Sequenz (gleicher Seed) -> faire Ablation.
+    double a_sym = s_run_agent(0,g1,g2,B,Sg,window,present,on_hz,5000,800,0xA6E27ull);
+    double a_raw = s_run_agent(1,g1,g2,B,Sg,window,present,on_hz,5000,800,0xA6E27ull);
+    double a_shf = s_run_agent(2,g1,g2,B,Sg,window,present,on_hz,5000,800,0xA6E27ull);
+    std::printf("M2: Korrekt-Aktionsrate  Symbol=%.2f  Roh(linear)=%.2f  Zufalls-Token=%.2f\n\n",
+                a_sym, a_raw, a_shf);
+
+    bool m1 = (pure>=0.80 && nmi>=0.50);
+    bool m2 = (a_sym>=0.85 && a_raw<=0.65 && a_shf<=0.65);
+    if(m1 && m2)
+        std::printf(">>> BESTANDEN: geerdetes Symbol. Unueberwacht emergiert (Reinheit %.2f, NMI %.2f),\n"
+                    "    und es ERDET Verhalten: Symbol-Agent %.2f >> Roh %.2f ~ Zufall %.2f. Das Token\n"
+                    "    macht die nichtlineare Kategorie handlungsfaehig — nicht bloss ein Extra-Eingang.\n",
+                    pure, nmi, a_sym, a_raw, a_shf);
+    else
+        std::printf(">>> NICHT bestanden (M1=%d, M2=%d). Ehrlich: %s%s\n", (int)m1, (int)m2,
+                    m1?"":"Emergenz/Entsprechung zu schwach. ",
+                    m2?"":"keine/zu schwache kausale Erdung (Symbol nicht > Roh/Zufall).");
+    return 0;
+}
+
+// ===== --watch: dem lebenden Wesen in Echtzeit zuschauen ===================
+static void w_render(const World& w, int step, long meals, const char* status){
+    std::printf("\033[2J\033[H");
+    std::printf("   cllm — das lebende Wesen      Schritt %3d   Mahlzeiten %ld\n\n", step, meals);
+    for(int y=0;y<w.H;++y){ std::printf("   ");
+        for(int x=0;x<w.W;++x){
+            char c = (x==w.px&&y==w.py) ? 'O' : ((x==w.fx&&y==w.fy) ? '*' : '.');
+            std::printf("%c ", c); }
+        std::printf("\n"); }
+    std::printf("\n   O = Wesen   * = Futter      | %s\n", status);
+    std::fflush(stdout);
+}
+static int run_watch(){
+    const int W=7,H=7,A=4, RW=2*W-1,RH=2*H-1,Mx=32,My=32, present=20;
+    const float on_hz=150.0f; int food_timeout=3*(W+H);
+    std::vector<float> zx(RW,0.0f), zy(RH,0.0f);
+    Network sx(axis_sensory_params(RW,Mx)), sy(axis_sensory_params(RH,My));
+    sx.set_weights(init_weights(Mx,RW,0.1f,0.2f)); sx.normalize();
+    sy.set_weights(init_weights(My,RH,0.1f,0.2f)); sy.normalize();
+    NetParams mp; mp.n_pre=Mx+My; mp.n_post=A; mp.w_inh=0.6f; mp.w_norm=0.2f*(Mx+My);
+    mp.lif.v_thresh=0.15f; mp.stdp.a_plus=0.02f; mp.stdp.a_minus=0.015f; mp.stdp.w_max=1.0f;
+    Network motor(mp); motor.set_weights(init_weights(A,Mx+My,0.15f,0.1f)); motor.normalize();
+    unsigned long long rng=0x11FEull;
+    World w{W,H, j_rng(rng,W),j_rng(rng,H), j_rng(rng,W),j_rng(rng,H)};
+    while(w.fx==w.px&&w.fy==w.py){ w.fx=j_rng(rng,W); w.fy=j_rng(rng,H); }
+    std::printf("Das Wesen wird geboren — es lernt sehen und jagen ...\n"); std::fflush(stdout);
+    pretrain_2axis(sx,sy,w,rng,RW,RH,A,present,on_hz,8000,food_timeout,zx,zy);
+    forage_2axis(sx,sy,motor,w,rng,RW,RH,A,present,on_hz,18000,true,food_timeout,0.02f,zx,zy);
+    long meals=0; int since=0;
+    for(int step=0; step<400; ++step){
+        auto xin=axis_marginal(w.fx-w.px,w.W-1,RW,on_hz);
+        auto yin=axis_marginal(w.fy-w.py,w.H-1,RH,on_hz);
+        std::vector<long> cnt(A,0);
+        for(int s=0;s<present;++s){ sx.step_with_rates(xin,false); sy.step_with_rates(yin,false);
+            motor.step_with_pre_spikes(cat_spikes(sx.post_spikes(),sy.post_spikes()),false);
+            auto sp=motor.post_spikes(); for(int a=0;a<A;++a) cnt[a]+=sp[a]; }
+        int action=0; for(int a=1;a<A;++a) if(cnt[a]>cnt[action]) action=a;
+        int od=j_manhattan(w); j_move(w,action);
+        bool ate=(w.px==w.fx&&w.py==w.fy);
+        const char* st = ate ? "frisst!  *nom*" : (j_manhattan(w)<od ? "jagt Futter  >" : "sucht ...");
+        w_render(w, step, meals + (ate?1:0), st);
+        std::this_thread::sleep_for(std::chrono::milliseconds(130));
+        if(ate || ++since>food_timeout){ if(ate)++meals;
+            do{ w.fx=j_rng(rng,W); w.fy=j_rng(rng,H); }while(w.fx==w.px&&w.fy==w.py); since=0; }
+    }
+    std::printf("\n   Gelebt: %ld Mahlzeiten in 400 Schritten.\n", meals);
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    // --watch: dem lebenden Wesen zuschauen
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--watch") == 0) return run_watch();
+    // Sonderbehandlung für --phase S (geerdete Symbole, Stufe 3)
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "S") == 0) return run_phaseS();
     // Sonderbehandlung für --phase P (Paritaet: behavioral vs Separierbarkeit)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&

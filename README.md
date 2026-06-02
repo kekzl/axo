@@ -188,6 +188,45 @@ meiden** (tritt einmal drauf, dann nie wieder). Die frühere reine Hunger-Versio
 Ein Wesen, das **lebt, sieht, sich erinnert und aus eigenem Antrieb handelt** — alles aus eigener
 Erfahrung, rein lokal gelernt. Das Fundament, an das die nächsten Stufen andocken (`ROADMAP.md`).
 
+### Zuschauen — `--watch`
+    docker compose run --rm build ./build/cllm --watch
+
+Ein frisch geborenes Wesen lernt sehen + jagen und läuft dann **live in seiner 7×7-Welt** (ASCII,
+ein Frame pro Schritt): `O` = Wesen, `*` = Futter. Man sieht es zielstrebig jagen und fressen
+(~35 Mahlzeiten in 400 Schritten). Rein zum Anschauen — am besten interaktiv im Terminal starten.
+
+## Phase S: Geerdete Symbole (Stufe 3) — validiert
+    docker compose run --rm build ./build/cllm --phase S
+
+Erster Schritt zu **Symbolen, die in der eigenen Erfahrung verankert sind** — kein LLM-Sprech,
+sondern ein diskretes inneres Token, das eine **nichtlineare Kategorie handlungsfähig** macht.
+Aufgabe: ein Objekt hat zwei Sinnesmerkmale (verrauscht über die Retina kodiert); die Kategorie
+ANNÄHERN/MEIDEN ist `Merkmal1 XOR Merkmal2` — also **nicht linear** aus den Rohsinnen lesbar.
+
+**Ehrliche Metrik, vorweg festgelegt** (nicht fakebar):
+
+| | gemessen | Ergebnis |
+|---|---|---|
+| **M1** Emergenz & Entsprechung | Reinheit / NMI Token↔Kombi (Labels nur zur Auswertung) | **0.99 / 0.95** ✓ |
+| **M2** kausale Erdung — Symbol-Agent | Korrekt-Aktionsrate | **0.99** ✓ |
+| **M2** Ablation — Roh-Agent (linear) | dito | 0.52 (Zufall) |
+| **M2** Kontrolle — Zufalls-Token-Agent | dito | 0.51 (Zufall) |
+
+**Bestanden — und beide Hürden zählen:**
+- Zwei Merkmals-Areale organisieren sich **unüberwacht** (STDP + WTA + abklingende Habituation) je
+  einen sauberen Detektor pro Merkmalswert (Reinheit 0.99). Token = gebundenes Paar der Gewinner.
+- Der **Roh-Agent bei 0.52** beweist: die Kategorie ist *echt nichtlinear* — ohne Symbol nicht
+  handelbar. Der **Zufalls-Token bei 0.51** beweist: es ist die **Bedeutung** des Tokens, nicht
+  bloß „ein zusätzlicher Eingang". Der **Symbol-Agent löst die Aufgabe (0.99)**.
+
+**Ehrlich zur Reichweite:** die *Merkmals*-Detektoren **emergieren** (unüberwacht); die **Bindung**
+der beiden zu einem Kombi-Token ist als quantisierter Index **geliefert** — derselbe „entwirren +
+quantisierter Relais"-Bias wie die x/y-Achsen beim Sehen (Phase K) und die Paarung in Phase Pc. Die
+XOR-Nichtlinearität löst der Motor über das saubere Token. Lehre aus dem Bauweg (4 Anläufe): das
+Monopol kompetitiver Spiking-Zellen bricht erst die **abklingende** Habituation (`tau_theta≈1500`,
+wie Phase I), und die Aktionsauswahl braucht den **raten-basierten `LinReadout`** statt eines
+2-Neuronen-Spiking-WTA (WTA-Pathologie, wie Phase F/Pc) — beide Fixe kamen aus den eigenen Befunden.
+
 ## Phase L: Innere Triebe — das Wesen handelt aus eigenem Antrieb — validiert
     docker compose run --rm build ./build/cllm --phase L
 
