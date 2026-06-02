@@ -173,6 +173,27 @@ lernen) wächst, weil Sicht *und* Motor *und* Biografie persistieren:
 Ein Wesen, das **lebt, sieht und sich erinnert** — alles aus eigener Erfahrung, rein lokal
 gelernt. Das Fundament, an das die nächsten Entwicklungsstufen andocken (siehe `ROADMAP.md`).
 
+## Phase L: Innere Triebe — das Wesen handelt aus eigenem Antrieb — validiert
+    docker compose run --rm build ./build/cllm --phase L
+
+Der Schritt vom *dressierten* Jäger (Designer-Belohnung „näher = gut") zum Wesen mit **eigenem
+Antrieb**. Es bekommt einen **Energie-/Hunger-Haushalt**: Energie sinkt mit jedem Schritt
+(Stoffwechsel), Fressen füllt sie auf. Der Antrieb entsteht **intern** aus dem Hunger —
+biologisch **incentive salience**: ist das Wesen *satt*, ist Futter kaum reizvoll (Netzhaut
+dunkel) → es jagt nicht; wird es *hungrig*, leuchtet Futter auf → es jagt. Eine kritische
+Periode lernt zuerst die Jagd-*Fertigkeit* (volle Salienz), danach steuert der *Trieb* das
+Verhalten.
+
+| | Energie (Mittel) | Hungersnöte (früh→spät) | frisst hungrig vs satt |
+|---|---|---|---|
+| **MIT Trieb** | **48** (gesunde Mitte) | **14 → 6** (lernt zu überleben) | **0.049 vs 0.010** (~5× mehr wenn hungrig) |
+| ohne Trieb | 95 (überfrisst) | 0 → 0 | 0.088 vs 0.149 (zustandsblind) |
+
+Das Trieb-Wesen **reguliert sich selbst**: es hält seine Energie in einer gesunden Mitte und
+frisst v.a. *wenn es hungrig ist* — kein designtes Belohnungssignal mehr, das Verhalten
+entspringt einem **inneren Bedürfnis**. Das Wesen ohne Trieb überfrisst sich stur. Ein Schritt
+Richtung „Selbst": das Wesen handelt aus sich heraus.
+
 ## Phase A: Agent lernt aus Belohnung (R-STDP) — validiert
 Assoziative Wahl: 4 Reize, 4 Aktionen, sofortige Belohnung. Lauf in Sekunden.
     docker compose run --rm build ./build/cllm --phase A
