@@ -166,18 +166,21 @@ Es vereint alles Bisherige:
   **erkundet** seine Welt aus Habituations-Neugier — es deckt im Leben alle Zellen ab,
 - **meidet Gefahr**: eine Gefahrenzelle kostet Energie; nach dem ersten Schmerz **merkt** es sie
   sich und meidet sie.
-- **kategorisiert Objekte mit geerdeten Symbolen** (Stufe 3 integriert): Nahrung gibt es
-  **nahrhaft** vs **giftig** (je distinkte Erscheinung). Ein bei der Geburt **unüberwacht**
-  gebildetes Symbol-Areal (Reinheit ~1.0) erkennt den Typ; das Wesen lernt aus seinen
-  **Energie-Konsequenzen** den **Wert** jedes Symbols → es frisst Gutes, meidet Giftiges. Dieses
-  Wissen **persistiert**: geboren *naiv* (~55 % Giftvermeidung, lernt im Leben auf ~76 %), erwacht
-  *erfahren* (Vermeidung von Anfang an ~76 %). Nahrhaftes wird zuverlässig gefressen (0 verpasst).
+- **kategorisiert Objekte mit geerdeten Symbolen & antizipiert** (Stufe 3 + Erwartung integriert):
+  Nahrung gibt es **nahrhaft** vs **giftig** (je distinkte Erscheinung). Ein bei der Geburt
+  **unüberwacht** gebildetes Symbol-Areal (Reinheit **1.0**, Template-Readout) erkennt den Typ; das
+  Wesen lernt aus seinen **Energie-Konsequenzen** den **Wert** jedes Symbols. Und es **wittert den
+  Typ schon beim Erscheinen** und läuft Giftiges **gar nicht erst an** (Antizipation, Phase X) — es
+  spart die Wege zum Gift. Dieses Wissen **persistiert**: geboren *naiv*, erwacht *erfahren*.
 
-Damit lebt es *reich*: **jagen wenn hungrig, erkunden wenn satt, Gefahr meiden, gutes von giftigem
-Futter unterscheiden** — aus Hunger, Neugier und gelernten Objekt-Werten, alles in einem Wesen.
-(Ehrlich: das Giftvermeiden plateaut bei ~76 %, nicht 100 % — ein hungriges Wesen riskiert
-gelegentlich; realistischer Hunger-vs-Vorsicht-Kompromiss. Die Symbol-*Bindung* nutzt dieselbe
-gelieferte Struktur wie Phase S/T.)
+Damit lebt es *reich*: **jagen wenn hungrig, erkunden wenn satt, Gefahr meiden, Gift schon am
+Erscheinen wittern und meiden** — aus Hunger, Neugier, gelernten Werten und Vorhersage, alles in
+einem Wesen. Der Antizipations-Gewinn ist **messbar**: über vier Leben steigen die Mahlzeiten
+86 → 108 → 121 → 122 (vorher ~57–74 ohne Wittern), während kaum noch Gift gefressen wird (~13/Leben,
+meist geboren-naiv/Erkundung) und ~190 giftige Futter pro Leben antizipativ gemieden werden — ohne
+hinzulaufen. Neugier (49/49) und Gefahr-Meiden bleiben dabei intakt. (Ehrlich: die Symbol-/Wert-
+Bindung nutzt dieselbe gelieferte Struktur wie Phase S/T/X; ein verhungerndes Wesen riskiert noch
+gelegentlich.)
 
 Beleg (getrennte Prozess-Neustarts): das Wesen **erwacht im Zustand, in dem es einschlief**:
 

@@ -1829,6 +1829,7 @@ static double s_rnd(unsigned long long& s);
 static std::vector<float> s_sym_input(int sym,int K,int B,float on_hz,unsigned long long& rng);
 static NetParams s_grp_params(int half,int Sg);
 static int s_gwin(Network& g,const std::vector<float>& slice,int Sg,int window,const std::vector<float>& z);
+static int s_gwin_w(const std::vector<float>& W,int Sg,int n_pre,const std::vector<float>& in);
 
 // Eine Trieb-Lebensphase: das Wesen lebt mit Energie/Hunger. Hunger macht das Futter
 // reizvoll (incentive salience skaliert die Sicht); satt -> ruht, hungrig -> jagt.
@@ -1848,9 +1849,11 @@ static SessionLog live_session_drive(Network& sx, Network& sy, Network& motor, W
     const int W=w.W, H=w.H, C=W*H;
     const float metab = 1.0f, restore = 30.0f, floor = 0.1f, haz_cost = 22.0f, tox_cost = 15.0f;
     const int dx[4]={0,1,0,-1}, dy[4]={-1,0,1,0};
-    // Typisierte Nahrung: ftype 0=nahrhaft, 1=giftig (je distinkte Erscheinung). Das Wesen lernt
-    // ueber seine ENERGIE-Konsequenzen den Wert jedes Symbols -> frisst Gutes, meidet Giftiges.
-    int ftype = j_rng(rng,2); std::vector<float> zObj((size_t)2*objB, 0.0f);
+    // Typisierte Nahrung: ftype 0=nahrhaft, 1=giftig (je distinkte Erscheinung). Das Wesen WITTERT
+    // den Typ schon beim Erscheinen (Antizipation) und laeuft Giftiges gar nicht erst an; den Wert
+    // lernt es aus seinen ENERGIE-Konsequenzen. Auslesen via Template-Match (robust, wie Phase X/T).
+    int ftype = j_rng(rng,2), cur_tok = 0; const int R_obj = 2*objB;
+    auto Wobj = obj.get_weights();
     // Ortszell-Areal fuer Neugier (Habituation), wie Phase M.
     NetParams np; np.n_pre=C; np.n_post=C; np.w_inh=0.0f; np.w_norm=0.0f;
     np.lif.v_thresh=0.15f; np.lif.theta_plus=0.5f; np.lif.tau_theta=4000.0f;
@@ -1862,6 +1865,24 @@ static SessionLog live_session_drive(Network& sx, Network& sy, Network& motor, W
     SessionLog log; int since=0;
     motor.set_rstdp_mode(true, 0.95f, 0.01f);
     seen[(size_t)w.py*W+w.px]=1; habituate(w.py*W+w.px);
+
+    // Antizipatorisches Erscheinen: wittert den Typ; was es giftig erwartet, laeuft es NICHT an
+    // (kein verschwendeter Weg) -> setzt nur Futter, das es verfolgen will (ftype, cur_tok).
+    auto spawn_food = [&](int t){
+        for (int tries=0; tries<6; ++tries) {
+            int ty = j_rng(rng,2);
+            int fx, fy; do { fx=j_rng(rng,W); fy=j_rng(rng,H); }
+            while ((fx==w.px&&fy==w.py) || (fx==hazx&&fy==hazy));
+            auto app = s_sym_input(ty, 2, objB, on_hz, rng);
+            int tok = s_gwin_w(Wobj, S_obj, R_obj, app);
+            std::vector<float> oneh((size_t)S_obj,0.0f); oneh[tok]=1.0f;
+            bool desperate = energy < 10.0f;                 // verhungernd -> verfolgt auch Risiko
+            bool pursue = (val.predict(oneh)==0) || desperate || (j_rng(rng,100) < 6);  // 6% Erkundung
+            if (pursue || tries==5) { w.fx=fx; w.fy=fy; ftype=ty; cur_tok=tok; return; }
+            (t < n_steps/2 ? log.tox_avoid_early : log.tox_avoid_late)++;  // giftig gewittert, NICHT hin
+        }
+    };
+    spawn_food(0);
 
     for (int t = 0; t < n_steps; ++t) {
         float hunger = 1.0f - energy/Emax; if (hunger < 0) hunger = 0;
@@ -1910,28 +1931,15 @@ static SessionLog live_session_drive(Network& sx, Network& sy, Network& motor, W
             haz_known[(size_t)cur]=1;
         }
         if (ate) {
-            // Objekt wahrnehmen + per Symbol kategorisieren; der gelernte Wert entscheidet fressen/meiden.
-            auto app = s_sym_input(ftype, 2, objB, on_hz, rng);
-            int tok = s_gwin(obj, app, S_obj, 20, zObj);
-            std::vector<float> oneh((size_t)S_obj, 0.0f); oneh[tok]=1.0f;
-            bool desperate = energy < 10.0f;                 // erst echt verhungernd -> isst auch Risiko
-            bool eat = (val.predict(oneh)==0) || desperate || (j_rng(rng,100) < 5);   // 5% Erkundung
-            if (eat) {
-                val.train(oneh, (ftype==0)?0:1, 0.2f);       // Wert AUS DER KONSEQUENZ lernen
-                if (ftype==0) { energy += restore; if (energy>Emax) energy=Emax; ++log.meals;
-                                if (hungry) ++log.hungry_meals; else ++log.sated_meals; ++log.nutri_eaten; }
-                else { energy -= tox_cost; (t<n_steps/2?log.tox_eaten_early:log.tox_eaten_late)++; }
-            } else {
-                if (ftype==1) (t<n_steps/2?log.tox_avoid_early:log.tox_avoid_late)++;
-                else ++log.nutri_skipped;
-            }
-            ftype = j_rng(rng,2);
-            do { w.fx=j_rng(rng,w.W); w.fy=j_rng(rng,w.H); }
-            while ((w.fx==w.px&&w.fy==w.py) || (w.fx==hazx&&w.fy==hazy)); since = 0;
+            // Es hat sich am Erscheinen fuer dieses Futter entschieden -> frisst es und lernt den Wert.
+            std::vector<float> oneh((size_t)S_obj, 0.0f); oneh[cur_tok]=1.0f;
+            val.train(oneh, (ftype==0)?0:1, 0.2f);           // Wert AUS DER KONSEQUENZ lernen
+            if (ftype==0) { energy += restore; if (energy>Emax) energy=Emax; ++log.meals;
+                            if (hungry) ++log.hungry_meals; else ++log.sated_meals; ++log.nutri_eaten; }
+            else { energy -= tox_cost; (t<n_steps/2?log.tox_eaten_early:log.tox_eaten_late)++; }
+            spawn_food(t); since = 0;
         } else if (++since > food_timeout) {
-            ftype = j_rng(rng,2);
-            do { w.fx=j_rng(rng,w.W); w.fy=j_rng(rng,w.H); }
-            while ((w.fx==w.px&&w.fy==w.py) || (w.fx==hazx&&w.fy==hazy)); since = 0;
+            spawn_food(t); since = 0;
         }
         if (energy <= 0.0f) energy = Emax*0.5f;
     }
@@ -2022,13 +2030,13 @@ static int run_live() {
     save_vec(valp, val.w, val.b);
     save_meta(meta_path, m);
 
-    // Symbol-Reinheit (Token -> wahrer Objekttyp; nur zur Auswertung).
-    { std::vector<float> zO(R_obj,0.0f); unsigned long long er=rng^0xBEE5ull;
+    // Symbol-Reinheit (Token -> wahrer Objekttyp; Template-Readout, nur zur Auswertung).
+    { auto Wo=obj.get_weights(); unsigned long long er=rng^0xBEE5ull;
       std::vector<std::vector<long>> cf(S_obj,std::vector<long>(2,0));
       for(int t=0;t<400;++t){ int ty=j_rng(er,2); auto a=s_sym_input(ty,2,objB,on_hz,er);
-          cf[s_gwin(obj,a,S_obj,20,zO)][ty]++; }
+          cf[s_gwin_w(Wo,S_obj,R_obj,a)][ty]++; }
       double sp=0; for(int j=0;j<S_obj;++j) sp+=std::max(cf[j][0],cf[j][1]); sp/=400.0;
-      std::printf("  Symbole: Objekt-Reinheit %.2f. Giftiges gefressen %d->%d, gemieden %d->%d (frueh->spaet).\n",
+      std::printf("  Symbole: Objekt-Reinheit %.2f. Giftiges gefressen %d->%d, antizipativ gemieden (gewittert, nicht angelaufen) %d->%d (frueh->spaet).\n",
                   sp, lg.tox_eaten_early, lg.tox_eaten_late, lg.tox_avoid_early, lg.tox_avoid_late); }
 
     std::printf("  Gelebt: %ld Mahlzeiten (%ld hungrig, %ld aus Neugier-Umherziehen satt). Nahrhaftes gefressen %d, gemieden %d.\n",
