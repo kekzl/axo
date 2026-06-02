@@ -1815,41 +1815,88 @@ static bool load_brain(Network& brain, const std::string& path, int n_post, int 
 // Eine Trieb-Lebensphase: das Wesen lebt mit Energie/Hunger. Hunger macht das Futter
 // reizvoll (incentive salience skaliert die Sicht); satt -> ruht, hungrig -> jagt.
 // Motor adaptiert langsam weiter. Aktualisiert energy; liefert Mahlzeiten (hungrig/satt).
-static long live_session_drive(Network& sx, Network& sy, Network& motor, World& w,
+struct SessionLog { long meals=0, hungry_meals=0, sated_meals=0; int explored=0; int haz_early=0, haz_late=0; };
+
+// Eine ganzheitliche Lebensphase: Hunger entscheidet zwischen JAGEN (hungrig, spikender
+// Motor zum Futter) und NEUGIER-Explorieren (satt, via Habituation im Ortszell-Areal).
+// Eine GEFAHR kostet Energie; das Wesen merkt sie sich nach dem ersten Schmerz und meidet
+// sie. So lebt es reicher: jagen, erkunden, Gefahr meiden — aus Hunger und Neugier.
+static SessionLog live_session_drive(Network& sx, Network& sy, Network& motor, World& w,
         unsigned long long& rng, int RW, int RH, int A, int present_steps, float on_hz,
         int n_steps, float& energy, float Emax, int food_timeout,
         const std::vector<float>& zx, const std::vector<float>& zy,
-        long& hungry_meals, long& sated_meals) {
-    const float metab = 1.0f, restore = 30.0f, floor = 0.1f;
-    long meals = 0; int since = 0;
+        int hazx, int hazy) {
+    const int W=w.W, H=w.H, C=W*H;
+    const float metab = 1.0f, restore = 30.0f, floor = 0.1f, haz_cost = 22.0f;
+    const int dx[4]={0,1,0,-1}, dy[4]={-1,0,1,0};
+    // Ortszell-Areal fuer Neugier (Habituation), wie Phase M.
+    NetParams np; np.n_pre=C; np.n_post=C; np.w_inh=0.0f; np.w_norm=0.0f;
+    np.lif.v_thresh=0.15f; np.lif.theta_plus=0.5f; np.lif.tau_theta=4000.0f;
+    Network place(np);
+    { std::vector<float> Wm((size_t)C*C,0.0f); for(int c=0;c<C;++c) Wm[(size_t)c*C+c]=3.0f; place.set_weights(Wm); }
+    auto habituate=[&](int cell){ std::vector<float> r(C,0.0f); r[cell]=on_hz;
+        for(int s=0;s<6;++s) place.step_with_rates(r,false); };
+    std::vector<char> seen(C,0), haz_known(C,0);
+    SessionLog log; int since=0;
     motor.set_rstdp_mode(true, 0.95f, 0.01f);
+    seen[(size_t)w.py*W+w.px]=1; habituate(w.py*W+w.px);
+
     for (int t = 0; t < n_steps; ++t) {
         float hunger = 1.0f - energy/Emax; if (hunger < 0) hunger = 0;
-        float sal = floor + (1.0f-floor)*hunger;             // satt -> Sicht "dunkel"
-        auto xin = axis_marginal(w.fx-w.px, w.W-1, RW, on_hz);
-        auto yin = axis_marginal(w.fy-w.py, w.H-1, RH, on_hz);
-        for (auto& v : xin) v *= sal; for (auto& v : yin) v *= sal;
-        motor.clear_eligibility(); std::vector<long> cnt(A, 0);
-        for (int s = 0; s < present_steps; ++s) {
-            sx.step_with_rates(xin,false); sy.step_with_rates(yin,false);
-            motor.step_with_pre_spikes(cat_spikes(sx.post_spikes(), sy.post_spikes()), true);
-            auto sp = motor.post_spikes(); for (int a=0;a<A;++a) cnt[a] += sp[a];
+        bool hungry = hunger > 0.5f;
+        int action;
+        if (hungry) {                                        // JAGEN: spikender Motor zum Futter
+            float sal = floor + (1.0f-floor)*hunger;
+            auto xin = axis_marginal(w.fx-w.px, w.W-1, RW, on_hz);
+            auto yin = axis_marginal(w.fy-w.py, w.H-1, RH, on_hz);
+            for (auto& v : xin) v *= sal; for (auto& v : yin) v *= sal;
+            motor.clear_eligibility(); std::vector<long> cnt(A, 0);
+            for (int s = 0; s < present_steps; ++s) {
+                sx.step_with_rates(xin,false); sy.step_with_rates(yin,false);
+                motor.step_with_pre_spikes(cat_spikes(sx.post_spikes(), sy.post_spikes()), true);
+                auto sp = motor.post_spikes(); for (int a=0;a<A;++a) cnt[a] += sp[a];
+            }
+            action = 0; for (int a=1;a<A;++a) if (cnt[a]>cnt[action]) action = a;
+        } else {                                             // NEUGIER: zum am wenigsten Gewohnten
+            auto theta = place.get_theta();
+            float best=-1e9f; int ba=-1;
+            for (int a=0;a<A;++a){ int tx=w.px+dx[a], ty=w.py+dy[a];
+                if (tx<0||tx>=W||ty<0||ty>=H) continue; int cell=ty*W+tx;
+                if (haz_known[(size_t)cell]) continue;       // bekannte Gefahr meiden
+                float nov=-theta[cell]; if(nov>best){best=nov;ba=a;}
+            }
+            action = (ba<0 || j_rng(rng,12)==0) ? j_rng(rng,A) : ba;
         }
-        int action = 0; for (int a=1;a<A;++a) if (cnt[a]>cnt[action]) action = a;
+        // Gefahr-Reflex: nie wissentlich in eine bekannte Gefahr treten.
+        { int tx=w.px+dx[action], ty=w.py+dy[action];
+          if (tx>=0&&tx<W&&ty>=0&&ty<H && haz_known[(size_t)ty*W+tx]) {
+            for (int a=0;a<A;++a){ int nx=w.px+dx[a], ny=w.py+dy[a];
+                if (nx>=0&&nx<W&&ny>=0&&ny<H && !haz_known[(size_t)ny*W+nx]) { action=a; break; } } } }
+
         int od = j_manhattan(w); j_move(w, action); int nd = j_manhattan(w);
-        bool ate = (w.px==w.fx&&w.py==w.fy); bool hungry = hunger > 0.5f;
-        motor.apply_reward((nd<od)?1.0f:-1.0f); motor.normalize();
-        for (int s=0;s<3;++s){ sx.step_with_rates(zx,false); sy.step_with_rates(zy,false);
-            motor.step_with_pre_spikes(cat_spikes(sx.post_spikes(),sy.post_spikes()),false); }
-        energy -= metab;
-        if (ate || ++since > food_timeout) {
-            if (ate) { energy += restore; if (energy>Emax) energy=Emax; ++meals;
-                       if (hungry) ++hungry_meals; else ++sated_meals; }
-            do { w.fx=j_rng(rng,w.W); w.fy=j_rng(rng,w.H); } while (w.fx==w.px&&w.fy==w.py); since = 0;
+        int cur = w.py*W+w.px;
+        bool ate = (w.px==w.fx&&w.py==w.fy);
+        if (hungry) {                                        // Motor lernt nur beim Jagen
+            motor.apply_reward((nd<od)?1.0f:-1.0f); motor.normalize();
+            for (int s=0;s<3;++s){ sx.step_with_rates(zx,false); sy.step_with_rates(zy,false);
+                motor.step_with_pre_spikes(cat_spikes(sx.post_spikes(),sy.post_spikes()),false); }
         }
-        if (energy <= 0.0f) energy = Emax*0.5f;              // gerettet (sonst tot)
+        habituate(cur); seen[(size_t)cur]=1;
+        energy -= metab;
+        if (w.px==hazx && w.py==hazy) {                      // Schmerz: Energie weg, merken
+            energy -= haz_cost; (t < n_steps/2 ? log.haz_early : log.haz_late)++;
+            haz_known[(size_t)cur]=1;
+        }
+        if (ate || ++since > food_timeout) {
+            if (ate) { energy += restore; if (energy>Emax) energy=Emax; ++log.meals;
+                       if (hungry) ++log.hungry_meals; else ++log.sated_meals; }
+            do { w.fx=j_rng(rng,w.W); w.fy=j_rng(rng,w.H); }
+            while ((w.fx==w.px&&w.fy==w.py) || (w.fx==hazx&&w.fy==hazy)); since = 0;  // Futter nicht auf Gefahr
+        }
+        if (energy <= 0.0f) energy = Emax*0.5f;
     }
-    return meals;
+    for (char v:seen) log.explored += v;
+    return log;
 }
 
 static int run_live() {
@@ -1901,21 +1948,24 @@ static int run_live() {
                              /*learn=*/false, food_timeout, 0.0f, zx, zy);
     std::printf("  Koennen beim Erwachen: %ld Futter/3000 (Vollgas).\n", wake);
 
-    // Trieb-Lebensphase: lebt aus Hunger — jagt wenn hungrig, ruht wenn satt.
+    // Ganzheitliche Lebensphase: jagt wenn hungrig, exploriert aus Neugier wenn satt,
+    // meidet eine Gefahr. Eine feste Gefahrenzelle in der Welt.
+    const int hazx = W-2, hazy = 1;
     World w{W,H, j_rng(rng,W),j_rng(rng,H), j_rng(rng,W),j_rng(rng,H)};
-    while (w.fx==w.px&&w.fy==w.py){ w.fx=j_rng(rng,W); w.fy=j_rng(rng,H); }
-    long hm=0, sm=0;
-    long meals = live_session_drive(sx, sy, motor, w, rng, RW, RH, A, present_steps, on_hz,
-                                    session_steps, m.energy, Emax, food_timeout, zx, zy, hm, sm);
+    while ((w.fx==w.px&&w.fy==w.py)||(w.fx==hazx&&w.fy==hazy)){ w.fx=j_rng(rng,W); w.fy=j_rng(rng,H); }
+    SessionLog lg = live_session_drive(sx, sy, motor, w, rng, RW, RH, A, present_steps, on_hz,
+                                       session_steps, m.energy, Emax, food_timeout, zx, zy, hazx, hazy);
 
-    m.age += session_steps; m.total_meals += meals; ++m.sessions;
+    m.age += session_steps; m.total_meals += lg.meals; ++m.sessions;
     write_weights(sxp, sx.get_weights(), Mx, RW);
     write_weights(syp, sy.get_weights(), My, RH);
     write_weights(mop, motor.get_weights(), A, Mx+My);
     save_meta(meta_path, m);
 
-    std::printf("  Diese Lebensphase: %ld Mahlzeiten (%ld hungrig, %ld satt) — gelebt aus Hunger.\n",
-                meals, hm, sm);
+    std::printf("  Gelebt: %ld Mahlzeiten (%ld hungrig, %ld aus Neugier-Umherziehen satt).\n",
+                lg.meals, lg.hungry_meals, lg.sated_meals);
+    std::printf("  Neugier: %d/%d Zellen erkundet.  Gefahr getreten: %d -> %d (frueh->spaet, lernt meiden).\n",
+                lg.explored, W*H, lg.haz_early, lg.haz_late);
     std::printf("*** Das Wesen schlaeft mit Energie %.0f (%s). Gesamtalter %ld / %ld Phasen. "
                 "Gesichert -> being/ ***\n", m.energy, m.energy < Emax*0.5f ? "hungrig" : "satt",
                 m.age, m.sessions);
