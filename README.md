@@ -119,26 +119,31 @@ kein zentraler Optimizer, kein Reset. Damit das Tierchen nicht dauerhaft in eine
 Politik-Falle hängenbleibt, „verdirbt" Futter nach einer Weile (taucht neu auf) — der Rest ist
 das, was das Hirn aus eigenem Erleben aufbaut.
 
-## Phase K: Sehen — die Wahrnehmung entwickelt sich (Stufe 1, teilweise)
+## Phase K: Sehen & Handeln — das Wesen lernt seine Wahrnehmung (Stufe 1) — validiert
     docker compose run --rm build ./build/cllm --phase K
 
-Statt einer fertigen Ortszell-Codierung bekommt das Wesen eine **rohe egozentrische Netzhaut**
-(ein 13×13-„Bild", auf dem das Futter als Blob erscheint). Ein **Sinnesareal organisiert sich
-rein unüberwacht per STDP** (laterale Hemmung + Homöostase, wie Phase C) — eine „kritische
-Periode", in der sich zuerst das Sehen entwickelt (zufällige Exploration, nur das Sinnesareal
-lernt).
+Statt einer fest verdrahteten Ortszell-Codierung lernt das Wesen seine **Wahrnehmung selbst** —
+und handelt darauf. Aus der egozentrischen Netzhaut (wo ist das Futter relativ zu mir?)
+organisieren sich **zwei getrennte räumliche Kanäle** per STDP: ein **x-Areal** über die Spalten
+(Futter links/rechts), ein **y-Areal** über die Zeilen (oben/unten). Jedes bildet rein
+unüberwacht eine eigene **Ortszell-Karte** (laterale Hemmung, keine Ermüdung). Eine „kritische
+Periode" entwickelt zuerst das Sehen (zufällige Exploration), dann lernt der Motor (R-STDP) auf
+dem **entwirrten, selbst-gelernten** Code zu jagen:
 
-**Was funktioniert (validiert):** das Sinnesareal bildet aus rohen Pixeln eine Richtungskarte —
-es deckt **8/8 Himmelsrichtungen** ab gegenüber nur **4/8** bei zufälliger Verschaltung. Eine
-selbst-entwickelte Wahrnehmung, vollständig lokal gelernt.
+    Netzhaut → x-Areal (STDP-Ortszellen) ┐
+               y-Areal (STDP-Ortszellen) ┴→ Motor (4 Aktionen, R-STDP)
 
-**Was noch offen ist (ehrlich):** auf dieser Sicht zu *handeln* (Futter jagen) gelingt noch
-nicht — greedy ~9 % (Zufallsniveau). Es ist nicht die Wahrnehmung, sondern die **Kopplung
-Sinnesareal → Motor**: der *konjunktive* Sehcode („Futter ist im NO-Feld") ist für den einfachen
-R-STDP-Motor schwer steuerbar, anders als die *entwirrten* Ortszellen aus Phase J („Ostigkeit"
-und „Nordigkeit" getrennt), auf denen er mühelos 98 % schaffte. Dieselbe Kopplungs-Wand wie bei
-tiefem Lernen (Phase F/G) — der nächste bewusst angegangene Brocken: Wahrnehmung **und**
-Steuerung gemeinsam lernen.
+| | Futter pro 3000 Schritte |
+|---|---|
+| Zufalls-Baseline (ungelernt) | **3** |
+| Leben (lernt): 1 → 50 → 171 → 248 | **~156** |
+
+Das Wesen jagt auf seiner **selbst-gelernten Sicht** — Futterrate ~**52×** über Zufall, und greedy
+löst es **94 % aller** Start/Futter-Lagen. Der Schlüssel war die **Entwirrung**: eine *konjunktive*
+Sehkarte („Futter ist im NO-Feld") ist für eine einzelne lokale Motorschicht nicht steuerbar
+(dieselbe Wand wie bei tiefem Lernen, Phase F/G) — *getrennte* Achsen-Kanäle dagegen schon,
+genau wie die entwirrten Ortszellen in Phase J, nur dass die Wahrnehmung hier **gelernt** ist.
+Wahrnehmung **und** Steuerung, beides rein lokal, kein Backprop.
 
 ## Phase A: Agent lernt aus Belohnung (R-STDP) — validiert
 Assoziative Wahl: 4 Reize, 4 Aktionen, sofortige Belohnung. Lauf in Sekunden.
