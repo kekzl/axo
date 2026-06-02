@@ -119,6 +119,27 @@ kein zentraler Optimizer, kein Reset. Damit das Tierchen nicht dauerhaft in eine
 Politik-Falle hängenbleibt, „verdirbt" Futter nach einer Weile (taucht neu auf) — der Rest ist
 das, was das Hirn aus eigenem Erleben aufbaut.
 
+## Phase K: Sehen — die Wahrnehmung entwickelt sich (Stufe 1, teilweise)
+    docker compose run --rm build ./build/cllm --phase K
+
+Statt einer fertigen Ortszell-Codierung bekommt das Wesen eine **rohe egozentrische Netzhaut**
+(ein 13×13-„Bild", auf dem das Futter als Blob erscheint). Ein **Sinnesareal organisiert sich
+rein unüberwacht per STDP** (laterale Hemmung + Homöostase, wie Phase C) — eine „kritische
+Periode", in der sich zuerst das Sehen entwickelt (zufällige Exploration, nur das Sinnesareal
+lernt).
+
+**Was funktioniert (validiert):** das Sinnesareal bildet aus rohen Pixeln eine Richtungskarte —
+es deckt **8/8 Himmelsrichtungen** ab gegenüber nur **4/8** bei zufälliger Verschaltung. Eine
+selbst-entwickelte Wahrnehmung, vollständig lokal gelernt.
+
+**Was noch offen ist (ehrlich):** auf dieser Sicht zu *handeln* (Futter jagen) gelingt noch
+nicht — greedy ~9 % (Zufallsniveau). Es ist nicht die Wahrnehmung, sondern die **Kopplung
+Sinnesareal → Motor**: der *konjunktive* Sehcode („Futter ist im NO-Feld") ist für den einfachen
+R-STDP-Motor schwer steuerbar, anders als die *entwirrten* Ortszellen aus Phase J („Ostigkeit"
+und „Nordigkeit" getrennt), auf denen er mühelos 98 % schaffte. Dieselbe Kopplungs-Wand wie bei
+tiefem Lernen (Phase F/G) — der nächste bewusst angegangene Brocken: Wahrnehmung **und**
+Steuerung gemeinsam lernen.
+
 ## Phase A: Agent lernt aus Belohnung (R-STDP) — validiert
 Assoziative Wahl: 4 Reize, 4 Aktionen, sofortige Belohnung. Lauf in Sekunden.
     docker compose run --rm build ./build/cllm --phase A

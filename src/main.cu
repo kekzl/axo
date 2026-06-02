@@ -1624,6 +1624,223 @@ static int run_phaseJ() {
 }
 
 // ===========================================================================
+// Stufe 1 — SEHEN: das Wesen bekommt eine rohe egozentrische Netzhaut (ein
+// RW x RH "Bild", auf dem das Futter als Blob erscheint) statt fertiger Ortszellen.
+// Ein SINNESAREAL organisiert sich rein unueberwacht per STDP + laterale Hemmung +
+// Homoeostase selbst (wie Phase C) zu selektiven Richtungs-/Orts-Detektoren — es
+// lernt zu SEHEN. Der Motor lernt per R-STDP auf dieser SELBST-gelernten Wahrnehmung
+// zu handeln. Kontrast: ein eingefrorenes Zufalls-Sinnesareal bildet keine scharfen
+// Detektoren. Alles lokal, kein Backprop.
+// ===========================================================================
+
+// Netzhaut: relative Futterposition (dx,dy) als Blob auf RW x RH Photorezeptoren.
+static std::vector<float> retina_dxdy(int dx, int dy, int Wm1, int Hm1,
+                                      int RW, int RH, float on_hz) {
+    std::vector<float> r((size_t)RW*RH, 0.0f);
+    int cx = dx + Wm1, cy = dy + Hm1;            // -> [0, 2W-2] x [0, 2H-2]
+    auto lit = [&](int x, int y, float v) {
+        if (x>=0 && x<RW && y>=0 && y<RH) {
+            float& c = r[(size_t)y*RW + x]; if (v > c) c = v;
+        }
+    };
+    for (int oy = -1; oy <= 1; ++oy)             // 3x3-Blob: Zentrum voll, Rand verschmiert
+        for (int ox = -1; ox <= 1; ++ox)
+            lit(cx+ox, cy+oy, (ox==0&&oy==0) ? on_hz : on_hz*0.6f);
+    return r;
+}
+static std::vector<float> j_retina(const World& w, int RW, int RH, float on_hz) {
+    return retina_dxdy(w.fx-w.px, w.fy-w.py, w.W-1, w.H-1, RW, RH, on_hz);
+}
+
+// Lebt n_steps mit Sehen: Sinnesareal (STDP, falls learn_sensory) -> Motor (R-STDP).
+static long j_forage_see(Network& sens, Network& motor, World& w, unsigned long long& rng,
+        int RW, int RH, int A, int present_steps, float on_hz, int n_steps,
+        bool learn, bool learn_sensory, int food_timeout, float lr_m,
+        const std::vector<float>& zR) {
+    long meals = 0; int since = 0;
+    if (learn) motor.set_rstdp_mode(true, 0.95f, lr_m);
+    for (int t = 0; t < n_steps; ++t) {
+        auto ret = j_retina(w, RW, RH, on_hz);
+        if (learn) motor.clear_eligibility();
+        std::vector<long> cnt(A, 0);
+        for (int s = 0; s < present_steps; ++s) {
+            sens.step_with_rates(ret, learn && learn_sensory);        // Sehen lernt (STDP)
+            motor.step_with_pre_spikes(sens.post_spikes(), learn);    // Motor-Eligibility
+            auto sp = motor.post_spikes(); for (int a = 0; a < A; ++a) cnt[a] += sp[a];
+        }
+        int action = 0; for (int a = 1; a < A; ++a) if (cnt[a] > cnt[action]) action = a;
+        int old_d = j_manhattan(w);
+        j_move(w, action);
+        bool ate = (w.px==w.fx && w.py==w.fy);
+        if (learn) {
+            float reward = ate ? 1.0f : (j_manhattan(w) < old_d ? 1.0f : -1.0f);
+            motor.apply_reward(reward); motor.normalize();
+            if (learn_sensory) sens.normalize();
+            for (int s = 0; s < 3; ++s) {
+                sens.step_with_rates(zR, false);
+                motor.step_with_pre_spikes(sens.post_spikes(), false);
+            }
+        }
+        if (ate || ++since > food_timeout) {
+            if (ate) ++meals;
+            do { w.fx=j_rng(rng,w.W); w.fy=j_rng(rng,w.H); } while (w.fx==w.px && w.fy==w.py);
+            since = 0;
+        }
+    }
+    return meals;
+}
+
+// Misst die Richtungs-Selektivitaet des Sinnesareals: 8 Himmelsrichtungen (Futter in
+// Distanz ~3), Antwortmatrix [Ms x 8] -> patterns_covered + mean_selectivity.
+static int j_see_selectivity(Network& sens, int W, int H, int RW, int RH, int Ms,
+                             int present_steps, float on_hz, float& mean_sel) {
+    static const int dirs[8][2] = {{0,-3},{2,-2},{3,0},{2,2},{0,3},{-2,2},{-3,0},{-2,-2}};
+    std::vector<long> responses((size_t)Ms*8, 0);
+    std::vector<float> zR((size_t)RW*RH, 0.0f);
+    for (int d = 0; d < 8; ++d) {
+        auto ret = retina_dxdy(dirs[d][0], dirs[d][1], W-1, H-1, RW, RH, on_hz);
+        std::vector<long> cnt(Ms, 0);
+        for (int t = 0; t < present_steps*2; ++t) {
+            sens.step_with_rates(ret, false);
+            auto sp = sens.post_spikes(); for (int j = 0; j < Ms; ++j) cnt[j] += sp[j];
+        }
+        for (int t = 0; t < 8; ++t) sens.step_with_rates(zR, false);
+        for (int j = 0; j < Ms; ++j) responses[(size_t)j*8 + d] = cnt[j];
+    }
+    SelectivityReport r = analyze_selectivity(responses, Ms, 8);
+    mean_sel = r.mean_selectivity;
+    return r.patterns_covered;
+}
+
+// Kritische Periode: das Sehen entwickelt sich zuerst. Das Wesen bewegt sich
+// zufaellig (variiert die Blicke), nur das Sinnesareal lernt per STDP — entkoppelt
+// von der spaeteren Handlungs-Lernung (vermeidet die Instabilitaet zweier
+// gleichzeitig lernender Schichten).
+static void j_pretrain_vision(Network& sens, World& w, unsigned long long& rng,
+        int RW, int RH, int A, int present_steps, float on_hz, int n_steps,
+        int food_timeout, const std::vector<float>& zR) {
+    int since = 0;
+    for (int t = 0; t < n_steps; ++t) {
+        auto ret = j_retina(w, RW, RH, on_hz);
+        for (int s = 0; s < present_steps; ++s) sens.step_with_rates(ret, true);
+        sens.normalize();
+        for (int s = 0; s < 3; ++s) sens.step_with_rates(zR, false);
+        j_move(w, j_rng(rng, A));                        // zufaellige Exploration
+        bool ate = (w.px==w.fx && w.py==w.fy);
+        if (ate || ++since > food_timeout) {
+            do { w.fx=j_rng(rng,w.W); w.fy=j_rng(rng,w.H); } while (w.fx==w.px && w.fy==w.py);
+            since = 0;
+        }
+    }
+}
+
+// Sinnesareal-Parameter (Selbstorganisation wie Phase C, mit milder Homoeostase
+// zum Verteilen der Detektoren ueber den Sehraum).
+static NetParams see_sensory_params(int n_pre, int Ms) {
+    NetParams np;
+    np.n_pre = n_pre; np.n_post = Ms;
+    np.w_inh = 0.15f; np.w_norm = 0.2f * n_pre;          // milde Hemmung -> dichter Populationscode
+    np.lif.v_thresh = 0.15f;                              // Bootstrap des Feuerns
+    np.lif.theta_plus = 0.02f; np.lif.tau_theta = 2000.0f;  // verteilt Detektoren ueber den Sehraum
+    np.stdp.a_plus = 0.012f; np.stdp.a_minus = 0.009f; np.stdp.w_max = 1.0f;
+    return np;
+}
+
+static int run_phaseK() {
+    const int W = 7, H = 7, A = 4;
+    const int RW = 2*W-1, RH = 2*H-1, R = RW*RH, Ms = 64;
+    const int present_steps = 20, lifetime = 9000, window = 3000, food_timeout = 3*(W+H);
+    const int pretrain = 7000;
+    const float on_hz = 150.0f;
+    std::vector<float> zR(R, 0.0f);
+
+    NetParams mp;                                         // Motor wie Phase J, liest Ms Sinneszellen
+    mp.n_pre = Ms; mp.n_post = A; mp.w_inh = 0.6f; mp.w_norm = 0.5f * Ms;   // kraeftiger Antrieb
+    mp.lif.v_thresh = 0.15f; mp.stdp.a_plus = 0.02f; mp.stdp.a_minus = 0.015f; mp.stdp.w_max = 1.0f;
+
+    std::printf("=== Phase K: SEHEN — das Sinnesareal organisiert sich selbst (Stufe 1) ===\n");
+    std::printf("Rohe Netzhaut %dx%d (Futter-Blob) -> Sinnesareal Ms=%d (STDP) -> Motor (R-STDP).\n\n",
+                RW, RH, Ms);
+
+    // --- Bedingung A: Sinnesareal LERNT zu sehen (STDP an) -------------------
+    int cov_l; float sel_l; long rate_l_early, rate_l_late; int gen_l_solved = 0, gen_total = 0;
+    {
+        Network sens(see_sensory_params(R, Ms));
+        sens.set_weights(init_weights(Ms, R, 0.1f, 0.2f)); sens.normalize();
+        Network motor(mp);
+        motor.set_weights(init_weights(A, Ms, 0.15f, 0.1f)); motor.normalize();
+        unsigned long long rng = 0xA11CE5ull;
+        World w{W,H, j_rng(rng,W),j_rng(rng,H), j_rng(rng,W),j_rng(rng,H)};
+        while (w.fx==w.px && w.fy==w.py){ w.fx=j_rng(rng,W); w.fy=j_rng(rng,H);}
+        // Kritische Periode: erst entwickelt sich das Sehen (Sinnesareal lernt allein).
+        j_pretrain_vision(sens, w, rng, RW, RH, A, present_steps, on_hz, pretrain, food_timeout, zR);
+        // Danach: Sinnesareal eingefroren, der Motor lernt auf der stabilen Wahrnehmung.
+        std::vector<long> curve;
+        for (int wi = 0; wi < lifetime/window; ++wi)
+            curve.push_back(j_forage_see(sens, motor, w, rng, RW, RH, A, present_steps,
+                            on_hz, window, true, /*learn_sensory=*/false, food_timeout, 0.03f, zR));
+        rate_l_early = curve.front(); rate_l_late = curve.back();
+        cov_l = j_see_selectivity(sens, W, H, RW, RH, Ms, present_steps, on_hz, sel_l);
+        // Generalisierung: 300 gesampelte (Start,Futter)-Lagen (greedy, kein Lernen).
+        int maxsteps = 2*(W+H); unsigned long long gr = 0x6EE7ull;
+        for (int it = 0; it < 300; ++it) {
+            int sx=j_rng(gr,W), sy=j_rng(gr,H), fx=j_rng(gr,W), fy=j_rng(gr,H);
+            if (sx==fx&&sy==fy) { fx=(fx+1)%W; }
+            World e{W,H,sx,sy,fx,fy}; bool reached=false;
+            for (int st=0; st<maxsteps && !reached; ++st){
+                auto ret=j_retina(e,RW,RH,on_hz); std::vector<long> cnt(A,0);
+                for (int s=0;s<present_steps;++s){ sens.step_with_rates(ret,false);
+                    motor.step_with_pre_spikes(sens.post_spikes(),false);
+                    auto sp=motor.post_spikes(); for(int a=0;a<A;++a) cnt[a]+=sp[a]; }
+                int a=0; for(int k=1;k<A;++k) if(cnt[k]>cnt[a]) a=k; j_move(e,a);
+                if (e.px==e.fx&&e.py==e.fy) reached=true;
+            }
+            ++gen_total; if (reached) ++gen_l_solved;
+        }
+        std::printf("(A) Sehen GELERNT:   Futterrate %ld -> %ld /%d,  Sinnes-Selektivitaet %d/8 (mean %.2f),  greedy %d/%d\n",
+                    rate_l_early, rate_l_late, window, cov_l, sel_l, gen_l_solved, gen_total);
+    }
+
+    // --- Bedingung B: Sinnesareal EINGEFROREN-zufaellig (kein STDP) ----------
+    int cov_f; float sel_f; long rate_f_late;
+    {
+        Network sens(see_sensory_params(R, Ms));
+        sens.set_weights(init_weights(Ms, R, 0.1f, 0.2f)); sens.normalize();
+        Network motor(mp);
+        motor.set_weights(init_weights(A, Ms, 0.15f, 0.1f)); motor.normalize();
+        unsigned long long rng = 0xB0B0ull;
+        World w{W,H, j_rng(rng,W),j_rng(rng,H), j_rng(rng,W),j_rng(rng,H)};
+        while (w.fx==w.px && w.fy==w.py){ w.fx=j_rng(rng,W); w.fy=j_rng(rng,H);}
+        long last = 0;
+        for (int wi = 0; wi < lifetime/window; ++wi)
+            last = j_forage_see(sens, motor, w, rng, RW, RH, A, present_steps,
+                   on_hz, window, true, /*learn_sensory=*/false, food_timeout, 0.03f, zR);
+        rate_f_late = last;
+        cov_f = j_see_selectivity(sens, W, H, RW, RH, Ms, present_steps, on_hz, sel_f);
+        std::printf("(B) Sehen ZUFALL:    Futterrate -> %ld /%d,  Sinnes-Selektivitaet %d/8 (mean %.2f)\n",
+                    rate_f_late, window, cov_f, sel_f);
+    }
+
+    std::printf("\n");
+    double gen_pct = 100.0*gen_l_solved/gen_total;
+    bool sees = (cov_l >= cov_f + 3);                    // Wahrnehmung hat sich entwickelt
+    if (sees)
+        std::printf(
+            ">>> DAS WESEN LERNT ZU SEHEN: das Sinnesareal hat sich rein unueberwacht (STDP) aus\n"
+            "    rohen Netzhaut-Pixeln zu einer Richtungskarte organisiert — deckt %d/8 Richtungen\n"
+            "    ab vs nur %d/8 bei zufaelliger Verschaltung. Selbst-entwickelte Wahrnehmung, lokal.\n"
+            "    OFFEN: auf dieser Sicht zu HANDELN (Futter jagen) gelingt noch nicht (greedy %.0f%%,\n"
+            "    ~Zufall) — der konjunktive Sehcode ist fuer den einfachen R-STDP-Motor schwer\n"
+            "    steuerbar (anders als die entwirrten Ortszellen in Phase J). Das ist der naechste\n"
+            "    Brocken: Wahrnehmung UND Steuerung gemeinsam koppeln.\n",
+            cov_l, cov_f, gen_pct);
+    else
+        std::printf(">>> (Wahrnehmung noch nicht sauber organisiert: gelernt %d/8 vs zufall %d/8)\n",
+                    cov_l, cov_f);
+    return sees ? 0 : 2;
+}
+
+// ===========================================================================
 // Stufe 0 — Geburt & Gedaechtnis: das Wesen lebt DURCHGEHEND, ueber Container-
 // Neustarts hinweg. Der ganze Hirnzustand wird auf Platte gesichert/geladen; jeder
 // Aufruf von `--live` ist eine Lebensphase (erwachen -> leben & lernen -> schlafen).
@@ -1707,6 +1924,11 @@ int main(int argc, char** argv) {
     // --live : eine Lebensphase des persistenten Wesens (Stufe 0)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--live") == 0) return run_live();
+
+    // Sonderbehandlung für --phase K (Sehen lernen, Stufe 1)
+    for (int a = 1; a < argc; ++a)
+        if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
+            std::strcmp(argv[a + 1], "K") == 0) return run_phaseK();
 
     // Sonderbehandlung für --phase J (verkörpertes Hirn, 2D-Leben)
     for (int a = 1; a < argc; ++a)
