@@ -1,4 +1,4 @@
-# cllm — Neuromorphes kontinuierlich lernendes Hirn
+# axo — ein lebendes, kontinuierlich lernendes neuromorphes Wesen
 
 SNN in C++23/CUDA mit rein **lokaler** Plastizität — unüberwacht (STDP), belohnungsmoduliert
 (R-STDP) und **tiefes Credit-Assignment ohne Backprop** (Feedback Alignment, Phase F/G).
@@ -8,14 +8,14 @@ Läuft auf RTX 5090 (sm_120, CUDA 13.3).
     docker compose run --rm build bash -c "cmake -S . -B build -G Ninja && cmake --build build -j && ctest --test-dir build --output-on-failure"
 
 ## Experiment laufen lassen
-    docker compose run --rm build ./build/cllm --phase 1
+    docker compose run --rm build ./build/axo --phase 1
 
 ## Visualisieren
     docker compose run --rm viz bash -c "pip install -q -r viz/requirements.txt && python viz/plot_raster.py"
 
 ## Phase E: drittes Areal — XOR braucht Tiefe (Kleinhirn-Modell) — validiert
-    docker compose run --rm build ./build/cllm --phase E
-    docker compose run --rm build ./build/cllm --phase E-diag   # beweist: Hidden-Code separierbar
+    docker compose run --rm build ./build/axo --phase E
+    docker compose run --rm build ./build/axo --phase E-diag   # beweist: Hidden-Code separierbar
 
 XOR ist mit einer Schicht beweisbar unlösbar. Lösung über das Marr-Albus-Kleinhirnmodell:
 ein **festes spärliches spikendes Hidden-Areal** (Körnerzell-artige Zufalls-Konjunktionen)
@@ -26,8 +26,8 @@ Nutzen der Tiefe. Hinweis: Reines lokales STDP/R-STDP bildet nur Einzelmerkmal-D
 und löst XOR NICHT (per `--phase E-diag` belegt); die Tiefe + ein Lehrsignal sind nötig.
 
 ## Phase F: Echtes lokales Tiefenlernen — die versteckte Schicht lernt SELBST (Feedback Alignment) — validiert
-    docker compose run --rm build ./build/cllm --phase F
-    docker compose run --rm build ./build/cllm --phase F-sweep   # Regime: wo Zufall XOR nicht trennt
+    docker compose run --rm build ./build/axo --phase F
+    docker compose run --rm build ./build/axo --phase F-sweep   # Regime: wo Zufall XOR nicht trennt
 
 In Phase E war das Hidden-Areal **fest** (nur der Readout lernte). Echtes Tiefenlernen heißt:
 die **versteckte Schicht lernt selbst** — mit Credit-Assignment OHNE Backprop und OHNE
@@ -48,7 +48,7 @@ maßgeblich ist die lineare Trennbarkeit = was ein lokaler Delta-Readout erreich
 
 ## Phase G: Echtes lokales Tiefenlernen IM MASSSTAB — MNIST (Feedback Alignment) — validiert
     # MNIST nach data/ legen (train-images-idx3-ubyte, train-labels-idx1-ubyte)
-    docker compose run --rm build ./build/cllm --phase G
+    docker compose run --rm build ./build/axo --phase G
 
 Derselbe Mechanismus, skaliert: **784 → H=200 → 10**, spikende FA-gelernte Hidden-Schicht,
 lokaler Delta-Readout auf den Hidden-Raten. Drei **größengleiche** Bedingungen trennen
@@ -70,7 +70,7 @@ gelernte Tiefe schlägt Zufallstiefe, und am stärksten dort, wo die Aufgabe Nic
 verlangt.
 
 ## Phase I: Kontinuierliches Lernen — das Hirn erweitert sein Wissen — validiert
-    docker compose run --rm build ./build/cllm --phase I
+    docker compose run --rm build ./build/axo --phase I
 
 Ein *Hirn* lernt nicht eine feste Aufgabe, sondern **immer Neues dazu, ohne das Alte zu
 verlernen**. Genau das ist das Kennzeichen eines selbstlernenden Hirns — und der Punkt, an dem
@@ -96,7 +96,7 @@ die alten und es bleibt bei ~6. Das ist die Kernfähigkeit eines kontinuierlich 
 Hirns — *dazulernen, ohne zu verlernen* — mit rein lokalen Regeln sichtbar gemacht.
 
 ## Phase J: Das VERKÖRPERTE Hirn — ein Tierchen lernt zu leben — validiert
-    docker compose run --rm build ./build/cllm --phase J
+    docker compose run --rm build ./build/axo --phase J
 
 Der Höhepunkt: kein Einzelmechanismus mehr, sondern **alles zusammen in einem lebenden Loop**.
 Ein Tierchen lebt in einer 7×7-Welt und lernt in **einem durchgehenden Leben** (24 000 Schritte,
@@ -120,7 +120,7 @@ Politik-Falle hängenbleibt, „verdirbt" Futter nach einer Weile (taucht neu au
 das, was das Hirn aus eigenem Erleben aufbaut.
 
 ## Phase K: Sehen & Handeln — das Wesen lernt seine Wahrnehmung (Stufe 1) — validiert
-    docker compose run --rm build ./build/cllm --phase K
+    docker compose run --rm build ./build/axo --phase K
 
 Statt einer fest verdrahteten Ortszell-Codierung lernt das Wesen seine **Wahrnehmung selbst** —
 und handelt darauf. Aus der egozentrischen Netzhaut (wo ist das Futter relativ zu mir?)
@@ -146,7 +146,7 @@ genau wie die entwirrten Ortszellen in Phase J, nur dass die Wahrnehmung hier **
 Wahrnehmung **und** Steuerung, beides rein lokal, kein Backprop.
 
 ## Das lebende Wesen — `--live` (Stufe 0 + 1 vereint) — validiert
-    docker compose run --rm build ./build/cllm --live      # eine Lebensphase; mehrfach aufrufen
+    docker compose run --rm build ./build/axo --live      # eine Lebensphase; mehrfach aufrufen
 
 Hier wird aus den Einzel-Phasen **ein einziges, kohärentes Wesen mit durchgehender Biografie**.
 Jeder Aufruf von `--live` ist eine Lebensphase: das Wesen **erwacht**, zeigt sein aktuelles
@@ -201,35 +201,49 @@ Ein Wesen, das **lebt, sieht, sich erinnert und aus eigenem Antrieb handelt** �
 Erfahrung, rein lokal gelernt. Das Fundament, an das die nächsten Stufen andocken (`ROADMAP.md`).
 
 ### Zuschauen — `--watch`
-    docker compose run --rm build ./build/cllm --watch
+    docker compose run --rm build ./build/axo --watch
 
-Schaut dem **ganzen lebenden Wesen** in Echtzeit zu (ASCII, ein Frame pro Schritt). Es lädt **sofort
-dein gespeichertes Wesen** (aus `being/`) — sonst wird eins geboren (mit sichtbarem Fortschritt).
-**Strg-C** beendet jederzeit sauber.
+Schaut **Axo**, dem lebenden Wesen, in Echtzeit zu (farbiges ASCII, englische Anzeige, ein Frame
+pro Schritt) — in seiner **12×10-Welt** mit **drei Gefahrenzellen** (jede wird einzeln durch
+Schmerz gelernt). Es lädt **sofort dein gespeichertes Wesen** (aus
+`being/`) — sonst wird eins geboren (mit sichtbarem Fortschritt). **Strg-C** beendet jederzeit
+sauber — und die Session zählt zu Axos EINEM Leben: Hirn, Wertgedächtnis und Alter werden nach
+`being/` gesichert. Beim Zuschauen lernt es **weiter** (R-STDP-Motor beim Jagen, Futterwert aus
+der Konsequenz — auch Gift schmeckt jetzt wie in `--live`: Energie runter, Wert gelernt).
 
 Sichtbar ist die ganze Welt **und das Hirn**:
 
 ```
-   cllm — das lebende Wesen   Schritt 25  Mahlzeiten 2  Energie [####------] 44 (hungrig)
+   Axo — a living being   age 12640  step 25  meals 2 (lifetime 96)
+   energy [####------]  44 (hungry)
 
-   . . . . O . .          O Wesen  * Futter  x Gift  ! Gefahr
-   . . . . . ! .          | hungrig — jagt Futter >
-   . . * . . . .
-                          == Hirn (feuernde Neuronen) ==
-                          Auge  x:..+###+..  y:..+###+..   (Ortszellen: wo ist Futter)
-                          Motor: N[####]< O[ ] S[ ] W[ ]   -> N (Richtung)
-                          Riecht: Futter GUT -> essen      (Symbol-Areal)
-                          Trieb:  Hunger [######----] -> JAGEN
+   . . . . O . . . . . .       O Axo  * food  x poison  ! hazard
+   . . . . . . . . . ! .       | hungry — hunting food >
+   . . * . . . . . . . .
+                               == Brain (firing neurons) ==
+                               Eye    x:..+###+..  y:..+###+..  (place cells: where is the food)
+                               Motor: N[####]< E[ ] S[ ] W[ ]   -> N (direction)
+                               Smell: food smells GOOD -> eat   (symbol area)
+                               Drive: hunger [######----] -> HUNT
 ```
 
 Man sieht alles: **Energie/Hunger**, **Jagen** vs **neugieriges Erkunden** (wenn satt), die **Gefahr**
 (`!`, die es meidet), und vor allem die **Antizipation** — erscheint giftiges Futter, blinkt kurz ein
-`x` mit „riecht GIFT — läuft gar nicht erst hin". Im **Hirn-Panel** feuern live die Augen-Ortszellen
-(Futterrichtung), die Motor-Aktionsneuronen (Gewinner markiert), das Geruchs-/Wert-Symbol (GUT/GIFT)
+`x` mit „smells POISON — refuses to even go there". Im **Hirn-Panel** feuern live die Augen-Ortszellen
+(Futterrichtung), die Motor-Aktionsneuronen (Gewinner markiert), das Geruchs-/Wert-Symbol (GOOD/TOXIC)
 und der Hunger-Trieb.
 
+> Hinweis: `--live` und `--watch` teilen sich Weltgröße (12×10) und Hirn (48 Ortszellen je
+> Seh-Achse, 8 Symbol-Neuronen). Ein älteres Wesen aus einer kleineren Welt passt nicht auf
+> die neue Netzhaut und wird beim ersten Start neu geboren.
+>
+> **Warum nicht größer?** Das *Perzept* skaliert (Futterrichtung ist selbst bei 21×21 noch zu
+> 0.95 linear dekodierbar), aber der lokale R-STDP-*Motor* (im Kern REINFORCE) erreicht jenseits
+> ~12×10 keine Jagd-Kompetenz mehr — eine ehrliche, offene Forschungs-Wand (Details in
+> `ROADMAP.md`, Abschnitt „Motor-Skalierung").
+
 ## Phase S: Geerdete Symbole (Stufe 3) — validiert
-    docker compose run --rm build ./build/cllm --phase S
+    docker compose run --rm build ./build/axo --phase S
 
 Erster Schritt zu **Symbolen, die in der eigenen Erfahrung verankert sind** — kein LLM-Sprech,
 sondern ein diskretes inneres Token, das eine **nichtlineare Kategorie handlungsfähig** macht.
@@ -261,7 +275,7 @@ wie Phase I), und die Aktionsauswahl braucht den **raten-basierten `LinReadout`*
 2-Neuronen-Spiking-WTA (WTA-Pathologie, wie Phase F/Pc) — beide Fixe kamen aus den eigenen Befunden.
 
 ## Phase T: Sequenzen (Stufe 4) — validiert
-    docker compose run --rm build ./build/cllm --phase T
+    docker compose run --rm build ./build/axo --phase T
 
 Vom *einzelnen* Symbol (Stufe 3) zur **zeitlichen Sequenz**. Aufgabe über **3 Symbole** {A,B,C}:
 `go = (Symbol2 == Nachfolger(Symbol1))` im Zyklus A→B→C→A. Das hängt von **beiden** Symbolen **und
@@ -291,7 +305,7 @@ Cluster-Bildung wächst mit K; K≥4 sauber zu bekommen (Init-Seeding / Conscien
 Arbeit. Belegt: **K=2 und K=3 sauber, K≥4 offen.**
 
 ## Phase X: Zeitliche Erwartung / Antizipation — validiert
-    docker compose run --rm build ./build/cllm --phase X
+    docker compose run --rm build ./build/axo --phase X
 
 Von der Sequenz zur **Vorhersage**: ein **Hinweis** (A/B) beim Erscheinen des Futters sagt dessen
 **Wert** voraus (A → nahrhaft, B → giftig). Das Futter ist erst nach einem Weg erreichbar — der
@@ -312,7 +326,7 @@ wie das Zeit-Slotting in T). Dies ist der validierte *Mechanismus* — die Einbe
 `--live`-Wesen (Gift schon am Erscheinen meiden, ohne hinzulaufen) ist der nächste Schritt.
 
 ## Phase L: Innere Triebe — das Wesen handelt aus eigenem Antrieb — validiert
-    docker compose run --rm build ./build/cllm --phase L
+    docker compose run --rm build ./build/axo --phase L
 
 Der Schritt vom *dressierten* Jäger (Designer-Belohnung „näher = gut") zum Wesen mit **eigenem
 Antrieb**. Es bekommt einen **Energie-/Hunger-Haushalt**: Energie sinkt mit jedem Schritt
@@ -333,7 +347,7 @@ entspringt einem **inneren Bedürfnis**. Das Wesen ohne Trieb überfrisst sich s
 Richtung „Selbst": das Wesen handelt aus sich heraus.
 
 ## Phase P: Tiefe-erzwingende Aufgabe (Parität) — Befund: die Mehrschicht-Wand
-    docker compose run --rm build ./build/cllm --phase P
+    docker compose run --rm build ./build/axo --phase P
 
 Ein **kontrollierter Tiefen-Test** statt MNIST (das fast linear ist und Tiefe nie *braucht*).
 N-Bit-**Parität** (XOR über N Bits) ist linear unlösbar, und mit kleiner Hidden-Breite scheitert
@@ -360,7 +374,7 @@ verrauschte Zahl kann in die Irre führen. Zusammen mit Phase F/G ist „echtes 
 **einer** gelernten Schicht erreicht; **mehrschichtig** bleibt die offene Forschungswand.
 
 ## Phase Pc: Kompositionelle Tiefe — knackt Parität-4 (16/16)
-    docker compose run --rm build ./build/cllm --phase Pc
+    docker compose run --rm build ./build/axo --phase Pc
 
 Die Mehrschicht-Wand (Phase P) durch **Zerlegung** geknackt:
 `Parität-4 = XOR(XOR(b0,b1), XOR(b2,b3))` — zwei XOR-**Module** (je auf *einem* Bit-Paar) plus ein
@@ -400,7 +414,7 @@ Ertrag:
 > Config-Abhängigkeit prüfen, bevor man sie „fundamental" nennt.
 
 ## Phase M: Emergente Neugier via Habituation (Stufe 2) — validiert
-    docker compose run --rm build ./build/cllm --phase M
+    docker compose run --rm build ./build/axo --phase M
 
 Stufe 2: **intrinsische Motivation**, die aus einem **neuronalen Baustein emergiert** statt aus
 einem hand-codierten Zähler. Kein Futter, kein Ziel, keine Belohnung — die Neuheit ist die
@@ -430,7 +444,7 @@ festfrierende Triebkraft, und die liefert die abklingende Gewöhnung.
 
 ## Phase A: Agent lernt aus Belohnung (R-STDP) — validiert
 Assoziative Wahl: 4 Reize, 4 Aktionen, sofortige Belohnung. Lauf in Sekunden.
-    docker compose run --rm build ./build/cllm --phase A
+    docker compose run --rm build ./build/axo --phase A
 
 Ergebnis: gleitende Trefferquote steigt von ~25% (Zufall) auf ~99% — der Agent lernt
 per reward-modulierter Plastizität (Eligibility-Traces + globales Dopamin-Signal d(t)),
@@ -439,7 +453,7 @@ motorisches Areal (Winner-take-all), Lernen über das Belohnungssignal. Nächste
 verzögerte Belohnung (1D-Futtersuche).
 
 ## Phase B: 1D-Futtersuche mit verzögerter Belohnung (R-STDP) — validiert
-    docker compose run --rm build ./build/cllm --phase B
+    docker compose run --rm build ./build/axo --phase B
 
 Der Agent spürt seine Position auf einer Strecke (Futter in der Mitte), bewegt sich
 links/rechts und bekommt die Belohnung erst am Futter. Über Eligibility-Traces verteilt
@@ -448,7 +462,7 @@ Annealing stabil ~99% Erfolg, mittlere Schritte ~2.3 (Optimum ~2.0). Erster Schr
 temporalem Credit-Assignment; nächste Stufe: variable Futterposition / 2D.
 
 ## Phase D: variable Futterposition — Generalisierung (R-STDP) — validiert
-    docker compose run --rm build ./build/cllm --phase D
+    docker compose run --rm build ./build/axo --phase D
 
 Das Futter wechselt jede Episode. Der Agent nimmt Position UND Futter über zwei
 place-cell-Populationen wahr und lernt die relationale Regel „bewege dich zum Futter".
@@ -462,7 +476,7 @@ sichtbar gemacht.
 
 ## Phase C: Selbstorganisation (synthetische Muster) — validiert
 Kein externer Datensatz nötig, Lauf in Sekunden.
-1. Lauf:     docker compose run --rm build ./build/cllm --phase C
+1. Lauf:     docker compose run --rm build ./build/axo --phase C
 2. Heatmap:  docker compose run --rm viz bash -c "pip install -q -r viz/requirements.txt && python viz/plot_selectivity.py selectivity_phaseC.bin viz/out/selectivity.png"
 
 Ergebnis: das Netz organisiert seine Neuronen von selbst so, dass jedes der 6 Muster
@@ -473,9 +487,9 @@ rohen Spike-Strom unüberwacht Struktur bildet. Diese stabilisierten Lernparamet
 
 ## Phase 3: unüberwachtes MNIST-Lernen (Infrastruktur, Tuning offen)
 1. MNIST nach `data/` legen (train-images-idx3-ubyte, train-labels-idx1-ubyte).
-2. Training:    docker compose run --rm build ./build/cllm --phase 3
+2. Training:    docker compose run --rm build ./build/axo --phase 3
 3. Felder:      docker compose run --rm viz bash -c "pip install -q -r viz/requirements.txt && python viz/plot_receptive_fields.py weights_phase3.bin viz/out/receptive_fields.png"
-4. Genauigkeit: docker compose run --rm build ./build/cllm --phase 3-eval
+4. Genauigkeit: docker compose run --rm build ./build/axo --phase 3-eval
 
 Status: Pipeline läuft vollständig, aber Ziffernselektivität braucht noch Hyperparameter-
 Tuning (vgl. Phase C, wo die Lerndynamik auf kontrollierten Mustern sauber stabilisiert

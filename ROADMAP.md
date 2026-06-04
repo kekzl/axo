@@ -6,11 +6,20 @@
 > in einem Docker-Container: ein durchgehendes Leben, das über Container-Neustarts hinweg
 > weitergeht.
 
-Heutiger Stand (auf `main`): die **Lernregeln** und ein erster verkörperter Loop existieren —
+Heutiger Stand (auf `main`, 2026-06-02): die **Lernregeln**, ein durchgehend lebendes,
+verkörpertes Wesen (`--live`) und die Stufen **0 bis 4** sind realisiert —
 unüberwachte Selbstorganisation (STDP, Phase C), belohnungsmoduliertes Handeln (R-STDP,
 Phase A/B/D), tiefes lokales Credit-Assignment (Feedback Alignment, Phase F/G), kontinuierliches
-Lernen ohne Vergessen (Homöostase-Rekrutierung, Phase I) und ein Tierchen, das in einem Leben
-foragieren lernt (Phase J). **Alles rein lokal, kein Backprop, kein zentraler Optimizer.**
+Lernen ohne Vergessen (Homöostase-Rekrutierung, Phase I), ein Tierchen, das in einem Leben
+foragieren lernt (Phase J), selbst-gelernte entwirrte Wahrnehmung (Phase K), innere Triebe
+(Phase L), emergente lebenslange Neugier (Phase M), geerdete Symbole (Phase S), Sequenzen
+(Phase T) und zeitliche Antizipation (Phase X). **Alles rein lokal, kein Backprop, kein
+zentraler Optimizer.** Das Wesen lebt durchgehend in `--live`, sieht mit eigenen Augen, jagt aus
+eigenem Hunger, ist neugierig, meidet Gefahr und wittert Futtertypen antizipativ am Erscheinen.
+
+**Offen bleibt Stufe 5 (Persönlichkeit & Erinnerung)** sowie echte Forschungs-Wände: generische
+verteilte Tiefe > 1 (nur kompositionell mit sauberem Relais geknackt, Phase Pc), Symbol-Clustering
+K ≥ 4, und Selbst-Erweiterung des Hirns (neue Neuronen zur Laufzeit anlegen).
 
 Entwicklung heißt ab hier nicht „neue Algorithmen erfinden", sondern: **dem Wesen einen
 durchgehenden Körper, eine reichere Welt, einen Reifungsplan und einen Bezugsmenschen geben** —
@@ -38,7 +47,7 @@ die Fähigkeiten *emergieren* aus dem Erleben.
 
 ## Entwicklungsstufen
 
-### Stufe 0 — Geburt & Gedächtnis (Persistenz)  · *Fundament, klein*
+### Stufe 0 — Geburt & Gedächtnis (Persistenz)  · ✅ ERLEDIGT
 Das Wesen bekommt ein **dauerhaftes Selbst**: Serialisierung des gesamten Netzzustands
 (`save/load` für Gewichte, `theta`, Konfiguration je Areal) und eine oberste **Lebensschleife**,
 die beim Start den Zustand lädt, eine Weile lebt/lernt, und ihn wieder sichert. Dazu ein
@@ -47,7 +56,7 @@ die beim Start den Zustand lädt, eine Weile lebt/lernt, und ihn wieder sichert.
 - *Meilenstein:* Container stoppen und neu starten → das Wesen macht da weiter, wo es war
   (Futterrate bleibt erhalten, nicht zurück auf Zufall).
 
-### Stufe 1 — Säugling (Sensomotorik, lernende Wahrnehmung)  · *naheliegend*
+### Stufe 1 — Säugling (Sensomotorik, lernende Wahrnehmung)  · ✅ ERLEDIGT (Phase K + L)
 Heute sind die „Augen" fest verdrahtet (Ortszellen). Jetzt **lernt das Sinnesareal selbst** per
 STDP + laterale Hemmung (Phase C) aus dem rohen Reizstrom — das Wesen lernt zu *sehen*, nicht
 nur zu handeln. Dazu **innere Triebe**: Energie/Hunger als Homöostase → intrinsische Motivation
@@ -56,7 +65,7 @@ nur zu handeln. Dazu **innere Triebe**: Energie/Hunger als Homöostase → intri
 - *Meilenstein:* das selbst-organisierte Sinnesareal bildet stabile, selektive Detektoren für
   Weltzustände, und das Tierchen forscht/frisst getrieben von innerem Hunger.
 
-### Stufe 2 — Kleinkind (Neugier & Weltmodell)  · *mittel*
+### Stufe 2 — Kleinkind (Neugier & Weltmodell)  · ✅ Neugier erledigt (Phase M) · Weltmodell offen
 Zwei Bausteine, die „Verstehen" anbahnen:
 - **Neugier:** Belohnung aus *Vorhersagefehler*/Neuheit → das Wesen exploriert auch ohne
   äußere Belohnung (intrinsic motivation).
@@ -69,7 +78,7 @@ Zwei Bausteine, die „Verstehen" anbahnen:
 - *Meilenstein:* das Wesen sagt einfache Handlungsfolgen vorher; neue Weltsituationen werden zu
   neuen Konzepten, ohne alte zu überschreiben.
 
-### Stufe 3 — Erste Worte (Symbole & Erdung)  · *anspruchsvoll*
+### Stufe 3 — Erste Worte (Symbole & Erdung)  · ✅ ERLEDIGT (Phase S)
 Jetzt kommt der **Bezugsmensch** (du, oder ein Skript) ins Spiel: **Symbole/Token werden
 zeitgleich mit Erlebnissen präsentiert** (ein Token tritt mit einem Sinnesmuster oder einer
 Handlung gemeinsam auf). Hebb/STDP bindet *Symbol ↔ geerdetes Konzept* → **Benennen**: das
@@ -79,7 +88,7 @@ Feedback (Belohnung) im Dialog.
 - *Meilenstein:* das Wesen ordnet ein gelerntes Token der richtigen erlebten Situation zu
   (und umgekehrt) — kleines, geerdetes Vokabular.
 
-### Stufe 4 — Kindersprache (Sequenz & einfache Syntax)  · *Forschungsgrenze*
+### Stufe 4 — Kindersprache (Sequenz & einfache Syntax)  · ✅ Sequenzen K=2/3 (Phase T) · K≥4 + Antizipation X · offene Syntax bleibt Forschung
 Zeitliche Struktur: das Wesen lernt **Symbol-*Folgen*** (Reihenfolge zählt) über temporales
 STDP / rekurrente Reservoir-Dynamik → einfache Grammatik, Vorhersage des nächsten Tokens im
 Kontext, und **Komposition** geerdeter Symbole zu situationsgebundenen „Sätzen".
@@ -89,7 +98,7 @@ Kontext, und **Komposition** geerdeter Symbole zu situationsgebundenen „Sätze
   aber bei weitem nicht so eloquent. Diese Stufe ist ein langer, offener Arc.
 - *Meilenstein:* korrektes Vorhersagen/Erzeugen kurzer, situationsgebundener Symbolfolgen.
 
-### Stufe 5 — Persönlichkeit & Erinnerung (das Selbst)  · *durchgehend*
+### Stufe 5 — Persönlichkeit & Erinnerung (das Selbst)  · 🔜 IN ARBEIT
 - **Episodisches Gedächtnis:** saliente Ereignisse hinterlassen dauerhafte Spuren
   (neuromoduliert konsolidiert).
 - **Temperament/Wertesystem:** die individuelle Belohnungs- und Trieb-Geschichte formt
@@ -124,11 +133,49 @@ Kontext, und **Komposition** geerdeter Symbole zu situationsgebundenen „Sätze
 - „Persönlichkeit" meint hier ein **konsistentes, durch Erleben geformtes Verhaltensprofil** —
   kein Bewusstseinsanspruch.
 
+### Motor-Skalierung — offene Forschungs-Wand
+
+Die verkörperte Welt (`--live`/`--watch`) läuft auf **12×10** (größte verifiziert *jagende*
+Welt). Größere Welten sind getestet und liefern einen klaren, ehrlichen Befund:
+
+- **Das Perzept skaliert.** Die selbst-organisierte, entwirrte Sicht kodiert die Futterrichtung
+  auch in einer 21×21-Welt sauber: ein linearer Dekoder liest die Richtung aus dem `sx`-Code zu
+  **0.95** (Zufall ≈ 0.5). Die Sehkarte ist *nicht* der Engpass.
+- **Der Motor skaliert (noch) nicht.** Der lokale R-STDP-Motor (im Kern REINFORCE) erreicht
+  jenseits ~12×10 keine Jagd-Kompetenz. Gemessen als „wählt die gierige Politik eine
+  distanz-verringernde Aktion?" (policy-correct, Zufall ≈ 0.5) auf 15×15:
+
+  | Lernregel | policy-correct | jagt? |
+  |-----------|----------------|-------|
+  | Skalar-Belohnung, gierig (Original) | ~0.50 | nein |
+  | per-Aktion-Gutschrift (`apply_reward_vec`) | ~0.62 | nein |
+  | + schwächere WTA-Hemmung + höhere lr | ~0.67 | nein |
+  | nötig | ~0.85 | — |
+
+  Die per-Aktion-Gutschrift + Exploration **verbessern** das Lernen messbar (0.50 → 0.67), aber
+  die Lücke zu den überwacht erreichbaren 0.95 ist die bekannte **REINFORCE-Ineffizienz**: ein
+  hochvarianter, schwacher Lehrer („Manhattan verringert", für diagonales Futter sind 2/4
+  Aktionen korrekt) trägt das Credit-Assignment über den großen Zustandsraum nicht.
+- **Nächster Forschungsschritt:** stärkeres lokales Credit-Assignment fürs Handeln — ein
+  spikender **Actor-Critic** (gelernter Wert-Baseline statt roher ±1-Belohnung, Advantage-
+  moduliert) oder ein dichteres, geerdetes Reward-Shaping. Rein lokal bleiben (Leitprinzip 4).
+
 ---
 
 ## Nächster konkreter Schritt
 
-**Stufe 0 — Persistenz.** Den Hirnzustand sichern/laden und eine Lebensschleife bauen, sodass
-das Tierchen aus Phase J über Container-Neustarts *weiterlebt*. Das ist klein, sofort machbar,
-und verwandelt die bisherigen Einzel-Phasen in **ein Wesen mit durchgehender Biografie** — das
-Fundament für alles Weitere.
+**Stufe 5 — Persönlichkeit & Erinnerung.** Das Wesen lebt durchgehend, sieht, jagt, ist neugierig,
+meidet Gefahr und antizipiert (Stufen 0–4 stehen). Jetzt das **Selbst**: aus der *individuellen
+Lebensgeschichte* ein konsistentes, stabiles Verhaltensprofil formen.
+
+Konkreter erster Brocken — **Temperament aus Erleben** (`--phase Y` als validierter Mechanismus,
+dann in `--live` integriert): zwei Wesen mit *identischer Architektur*, aber unterschiedlichem
+Leben (z. B. eines in einer kargen/gefährlichen, eines in einer reichen/sicheren Welt aufgewachsen)
+entwickeln reproduzierbar **unterschiedliche, stabile** Verhaltensneigungen (Vorsicht vs. Wagemut,
+Explorations- vs. Fress-Drang). Trägt der dopaminerge/Trieb-Verlauf einen messbaren,
+persistierenden Charakter? Ergänzend: **episodisches Gedächtnis** (saliente Ereignisse
+hinterlassen dauerhafte, neuromoduliert konsolidierte Spuren).
+
+*Meilenstein (aus Stufe 5):* zwei identisch gebaute Wesen mit unterschiedlicher Biografie zeigen
+reproduzierbar unterschiedliche, stabile Verhaltensprofile — Persönlichkeit als geformtes,
+nicht einkodiertes Verhalten.

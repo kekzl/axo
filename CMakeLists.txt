@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(cllm LANGUAGES CXX CUDA)
+project(axo LANGUAGES CXX CUDA)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,8 +11,8 @@ set(CMAKE_CUDA_ARCHITECTURES 120)   # Blackwell sm_120 (RTX 5090)
 enable_testing()
 find_package(CUDAToolkit REQUIRED)
 
-add_library(cllm_core)
-target_sources(cllm_core PRIVATE
+add_library(axo_core)
+target_sources(axo_core PRIVATE
     src/neuron.cu
     src/encoder.cu
     src/synapse.cu
@@ -23,15 +23,15 @@ target_sources(cllm_core PRIVATE
     src/selectivity.cpp
     src/track.cpp
 )
-target_include_directories(cllm_core PUBLIC src)
-target_link_libraries(cllm_core PUBLIC CUDA::curand)
+target_include_directories(axo_core PUBLIC src)
+target_link_libraries(axo_core PUBLIC CUDA::curand)
 
-add_executable(cllm src/main.cu)
-target_link_libraries(cllm PRIVATE cllm_core)
+add_executable(axo src/main.cu)
+target_link_libraries(axo PRIVATE axo_core)
 
 foreach(t test_neuron test_encoder test_synapse test_network test_patterns test_selectivity test_rstdp test_track test_fa)
     add_executable(${t} tests/${t}.cu)
-    target_link_libraries(${t} PRIVATE cllm_core)
+    target_link_libraries(${t} PRIVATE axo_core)
     target_include_directories(${t} PRIVATE tests src)
     add_test(NAME ${t} COMMAND ${t})
 endforeach()

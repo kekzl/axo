@@ -15,8 +15,12 @@ services:
               capabilities: [gpu]
 
   viz:
-    image: python:3.12-slim
+    image: python:3.13-slim
+    # Security: als Host-User statt root laufen (gemountete Plots gehoeren dir).
+    user: "1000:1000"
+    environment:
+      HOME: /tmp                 # schreibbares HOME fuer pip --user (kein root noetig)
     volumes:
       - .:/workspace
     working_dir: /workspace
-    command: bash -c "pip install -q -r viz/requirements.txt && bash"
+    command: bash -c "pip install --user -q -r viz/requirements.txt && bash"
