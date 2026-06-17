@@ -1,55 +1,55 @@
-# Design: 1D-Futtersuche mit variabler Futterposition (Phase D)
+# Design: 1D foraging with variable food position (Phase D)
 
-**Datum:** 2026-06-01
-**Status:** Genehmigt (Design), bereit für Plan
-**Vorgänger:** Phase B (1D-Futtersuche, festes Futter) validiert (~99%, stabil via lr-Annealing). Phase D fordert **Generalisierung**: das Futter wechselt jede Episode.
+**Date:** 2026-06-01
+**Status:** Approved (design), ready for plan
+**Predecessor:** Phase B (1D foraging, fixed food) validated (~99%, stable via lr-annealing). Phase D demands **generalization**: the food changes every episode.
 
-## 1. Ziel
+## 1. Goal
 
-Der Agent lernt eine **relationale Politik** statt einer festen Abbildung: er nimmt seine eigene Position *und* die Futterposition wahr und bewegt sich zum Futter — egal wo es liegt. Beweist Generalisierung über alle (Position × Futter)-Kombinationen.
+The agent learns a **relational policy** instead of a fixed mapping: it perceives its own position *and* the food position and moves to the food — wherever it lies. Proves generalization over all (position × food) combinations.
 
-## 2. Aufgabe
+## 2. Task
 
-- Strecke L=7, **Futter pro Episode zufällig** (Zelle ≠ Start), Agent startet zufällig.
-- 2 Aktionen (0=links, 1=rechts), Ränder geclampt.
-- Belohnung +1 am Futter (Episode endet), Timeout-Malus −1 nach `2L` Schritten.
-- Korrekte Politik: Vorzeichen von (Futter − Position) → rechts wenn Futter rechts, sonst links.
+- Track L=7, **food random per episode** (cell ≠ start), agent starts randomly.
+- 2 actions (0=left, 1=right), edges clamped.
+- Reward +1 at the food (episode ends), timeout malus −1 after `2L` steps.
+- Correct policy: sign of (food − position) → right if food is to the right, otherwise left.
 
-## 3. Der Kern: kombinierte Wahrnehmung
+## 3. The core: combined perception
 
-Die Eingabe (N=64) wird in **zwei place-cell-Populationen** geteilt:
+The input (N=64) is split into **two place-cell populations**:
 
 ```
-Eingabe = [ Neuronen 0..31:  eigene Position  | Neuronen 32..63:  Futterposition ]
-            make_patterns(32, L)                make_patterns(32, L)
+Input = [ neurons 0..31:  own position  | neurons 32..63:  food position ]
+          make_patterns(32, L)            make_patterns(32, L)
 ```
 
-Beobachtungsraten = `pattern_to_rates(ps_pos, pos)` ++ `pattern_to_rates(ps_food, food)`.
+Observation rates = `pattern_to_rates(ps_pos, pos)` ++ `pattern_to_rates(ps_food, food)`.
 
-Das motorische Areal (2 Neuronen, WTA) lernt aus diesen zwei Feldern die Richtung. **Machbarkeit:** Die Regel ist in dieser one-hot-artigen Repräsentation linear separierbar (`w_food[f] ≈ f`, `w_pos[p] ≈ −p` → Summe ∝ f − p), eine einzelne plastische Schicht kann sie repräsentieren; R-STDP + Annealing sollte sie finden.
+The motor area (2 neurons, WTA) learns the direction from these two fields. **Feasibility:** The rule is linearly separable in this one-hot-like representation (`w_food[f] ≈ f`, `w_pos[p] ≈ −p` → sum ∝ f − p); a single plastic layer can represent it; R-STDP + annealing should find it.
 
-## 4. Architektur — unverändertes Hirn
+## 4. Architecture — unchanged brain
 
-place-cell-Eingabe (N=64, geteilt) → 2 Motor-Neuronen (WTA) → Bewegung. R-STDP + Dopamin + lr-Annealing wie Phase B. Keine neuen Kernel/Module.
+place-cell input (N=64, split) → 2 motor neurons (WTA) → movement. R-STDP + dopamine + lr-annealing as in Phase B. No new kernels/modules.
 
-## 5. Komponenten
+## 5. Components
 
-| Modul | Verantwortung | Neu/wiederverwendet |
+| Module | Responsibility | New/reused |
 |---|---|---|
-| SNN-Kern, R-STDP, `track`, `make_patterns`/`pattern_to_rates` | alles | ✅ wiederverwendet (track unterstützt beliebige Futterzelle bereits) |
-| `main.cu` | `run_phaseD()`: zwei place-cell-Populationen zusammensetzen, zufälliges Futter, Episoden-Schleife, Metrik + **Generalisierungs-Eval über alle (pos,food)-Paare**; CLI `--phase D` | erweitert |
+| SNN core, R-STDP, `track`, `make_patterns`/`pattern_to_rates` | everything | ✅ reused (track already supports an arbitrary food cell) |
+| `main.cu` | `run_phaseD()`: assemble two place-cell populations, random food, episode loop, metric + **generalization eval over all (pos,food) pairs**; CLI `--phase D` | extended |
 
-## 6. Erfolgskriterien
+## 6. Success criteria
 
-- Code: kompiliert, `--phase D` läuft in Sekunden, druckt gleitende Erfolgsquote + avg-steps; bestehende Tests grün.
-- Wissenschaftlich (nach Tuning): gleitende Erfolgsquote stabil hoch; **Generalisierungs-Eval** (greedy, ohne Lernen, über *alle* `L·(L−1)` Start/Futter-Paare) zeigt hohe Erfolgsquote; mittlere Schritte nähern sich dem Optimum (~2.67 = erwartete Distanz bei zufälligem Start/Futter auf L=7).
+- Code: compiles, `--phase D` runs in seconds, prints sliding success rate + avg-steps; existing tests green.
+- Scientific (after tuning): sliding success rate stably high; **generalization eval** (greedy, without learning, over *all* `L·(L−1)` start/food pairs) shows a high success rate; mean steps approach the optimum (~2.67 = expected distance for random start/food on L=7).
 
-## 7. Bewusst draußen (YAGNI)
+## 7. Deliberately out of scope (YAGNI)
 
-- Kein 2D, keine langen Aktionsketten, keine Wertfunktion/TD.
-- Keine Hindernisse, kein bewegtes Futter.
+- No 2D, no long action chains, no value function/TD.
+- No obstacles, no moving food.
 
-## 8. Risiken
+## 8. Risks
 
-- **Relationale Repräsentation:** Falls eine einzelne Schicht es nicht stabil lernt, wäre eine versteckte Schicht (drittes Areal) der nächste Schritt — als Befund festhalten, nicht sofort einbauen.
-- **Stabilität:** wie Phase B über lr-Annealing; bei mehr Kombinationen evtl. mehr Episoden nötig.
+- **Relational representation:** If a single layer does not learn it stably, a hidden layer (third area) would be the next step — record as a finding, do not build it in immediately.
+- **Stability:** as in Phase B via lr-annealing; with more combinations, more episodes may be needed.

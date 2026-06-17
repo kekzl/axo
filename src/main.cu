@@ -23,12 +23,12 @@ static int run_phase1() {
     np.lif.v_thresh = 1.0f;
     Network net(np);
 
-    // zufällige, schwache statische Gewichte
+    // random, weak static weights
     std::vector<float> W((size_t)np.n_post * np.n_pre);
-    for (size_t k = 0; k < W.size(); ++k) W[k] = 0.3f;  // konstant, kein Lernen
+    for (size_t k = 0; k < W.size(); ++k) W[k] = 0.3f;  // constant, no learning
     net.set_weights(W);
 
-    // konstante Eingaberaten: erste Hälfte aktiv, zweite still
+    // constant input rates: first half active, second silent
     std::vector<float> rates(np.n_pre, 0.0f);
     for (int i = 0; i < np.n_pre / 2; ++i) rates[i] = 60.0f;  // Hz
 
@@ -44,7 +44,7 @@ static int run_phase1() {
     return 0;
 }
 
-// Wandelt ein 28x28-Bild (uint8 0..255) in Eingaberaten (Hz) um.
+// Converts a 28x28 image (uint8 0..255) into input rates (Hz).
 static std::vector<float> image_to_rates(const MnistData& d, int idx, float max_hz) {
     const int px = d.rows * d.cols;
     std::vector<float> rates(px);
@@ -53,16 +53,16 @@ static std::vector<float> image_to_rates(const MnistData& d, int idx, float max_
     return rates;
 }
 
-// Gemeinsame Phase-3-Netzparameter (Training und Eval müssen identisch sein).
-// w_norm hält die Summe der Eingangsgewichte pro Neuron konstant -> synaptische
-// Konkurrenz; starke Homöostase zwingt die Neuronen, verschiedene Ziffern abzudecken.
+// Shared phase-3 network parameters (training and eval must be identical).
+// w_norm keeps the sum of input weights per neuron constant -> synaptic
+// competition; strong homeostasis forces the neurons to cover different digits.
 static NetParams phase3_params(int px) {
     NetParams np;
     np.n_pre = px; np.n_post = 100;
     np.w_inh = 0.6f;
-    np.w_norm = 0.2f * px;                                    // ~Summe der Initialgewichte
+    np.w_norm = 0.2f * px;                                    // ~sum of initial weights
     np.lif.v_thresh = 1.0f;
-    np.lif.theta_plus = 0.05f; np.lif.tau_theta = 1.0e6f;     // moderate Homöostase
+    np.lif.theta_plus = 0.05f; np.lif.tau_theta = 1.0e6f;     // moderate homeostasis
     np.stdp.a_plus = 0.004f; np.stdp.a_minus = 0.003f; np.stdp.w_max = 1.0f;
     return np;
 }
@@ -75,22 +75,22 @@ static int run_phase3() {
     NetParams np = phase3_params(px);
     Network net(np);
 
-    // Gewichte zufällig klein initialisieren (deterministisch genug: feste Formel)
+    // initialize weights small and random (deterministic enough: fixed formula)
     std::vector<float> W((size_t)np.n_post * np.n_pre);
     for (size_t k = 0; k < W.size(); ++k)
         W[k] = 0.1f + 0.2f * float((k * 1103515245u + 12345u) & 0xFFFF) / 65535.0f;
     net.set_weights(W);
 
-    const int present_steps = 100;   // Schritte je Bild
-    const int rest_steps    = 20;    // Ruhepause (alle Raten 0) zwischen Bildern
-    const int n_train       = 5000;  // schnelle Iteration; nach Tuning hochskalieren
+    const int present_steps = 100;   // steps per image
+    const int rest_steps    = 20;    // rest (all rates 0) between images
+    const int n_train       = 5000;  // fast iteration; scale up after tuning
     const float max_hz      = 80.0f;
     std::vector<float> zero(px, 0.0f);
 
     for (int s = 0; s < n_train; ++s) {
         auto rates = image_to_rates(mn, s, max_hz);
         for (int t = 0; t < present_steps; ++t) net.step_with_rates(rates, true);
-        net.normalize();                                     // Normalisierung pro Bild
+        net.normalize();                                     // normalization per image
         for (int t = 0; t < rest_steps; ++t)    net.step_with_rates(zero, false);
         if ((s + 1) % 500 == 0) std::printf("  trained %d/%d\n", s + 1, n_train);
     }
@@ -102,22 +102,22 @@ static int run_phase3() {
 static int run_phase3_check() {
     MnistData mn = load_mnist("data/train-images-idx3-ubyte",
                               "data/train-labels-idx1-ubyte");
-    std::printf("MNIST geladen: n=%d, %dx%d, label[0]=%d\n",
+    std::printf("MNIST loaded: n=%d, %dx%d, label[0]=%d\n",
                 mn.n, mn.rows, mn.cols, (int)mn.labels[0]);
     return 0;
 }
 
-// Zählt für jedes post-Neuron die Spikes je Klasse über einen Datensatz und
-// ordnet jedem Neuron die Klasse mit den meisten Spikes zu. Danach klassifiziert
-// es Testbilder per Mehrheit der zugeordneten Neuronen.
+// For each post-neuron, counts the spikes per class over a dataset and assigns
+// each neuron the class with the most spikes. Afterwards it classifies test
+// images by majority vote of the assigned neurons.
 static int run_phase3_eval() {
     MnistData mn = load_mnist("data/train-images-idx3-ubyte",
                               "data/train-labels-idx1-ubyte");
     const int px = mn.rows * mn.cols;
     NetParams np = phase3_params(px);
-    np.lif.theta_plus = 0.0f;   // kein Homöostase-Drift während des Readouts
+    np.lif.theta_plus = 0.0f;   // no homeostasis drift during the readout
     Network net(np);
-    // gelernte Gewichte laden
+    // load learned weights
     {
         std::ifstream f("weights_phase3.bin", std::ios::binary);
         int32_t hdr[2]; f.read(reinterpret_cast<char*>(hdr), sizeof(hdr));
@@ -129,7 +129,7 @@ static int run_phase3_eval() {
     const int present_steps = 100; const float max_hz = 80.0f;
     std::vector<float> zero(px, 0.0f);
 
-    // 1) Zuordnung lernen auf assign_n Beispielen (kein STDP -> learn=false)
+    // 1) learn the assignment on assign_n examples (no STDP -> learn=false)
     const int assign_n = 2000;
     std::vector<std::array<long,10>> spk_by_class(np.n_post);
     for (auto& a : spk_by_class) a.fill(0);
@@ -152,7 +152,7 @@ static int run_phase3_eval() {
         assign[j] = best;
     }
 
-    // 2) Genauigkeit auf test_n Beispielen (disjunkt)
+    // 2) accuracy on test_n examples (disjoint)
     const int test_n = 1000, off = 50000;
     int correct = 0;
     for (int s = 0; s < test_n; ++s) {
@@ -174,14 +174,14 @@ static int run_phase3_eval() {
     return 0;
 }
 
-// Startparameter für Phase C (werden im Tuning justiert).
+// Initial parameters for phase C (adjusted during tuning).
 static NetParams phaseC_params(int n) {
     NetParams np;
     np.n_pre = n; np.n_post = 12;
     np.w_inh = 0.6f;
-    np.w_norm = 0.2f * n;                                  // ~Summe der Initialgewichte
-    np.lif.v_thresh = 0.15f;                               // niedrig -> Bootstrap des Feuerns
-    np.lif.theta_plus = 0.0f; np.lif.tau_theta = 1.0e5f;   // Homöostase erstmal aus
+    np.w_norm = 0.2f * n;                                  // ~sum of initial weights
+    np.lif.v_thresh = 0.15f;                               // low -> bootstrap firing
+    np.lif.theta_plus = 0.0f; np.lif.tau_theta = 1.0e5f;   // homeostasis off for now
     np.stdp.a_plus = 0.004f; np.stdp.a_minus = 0.003f; np.stdp.w_max = 1.0f;
     return np;
 }
@@ -192,7 +192,7 @@ static int run_phaseC() {
     NetParams np = phaseC_params(N);
     Network net(np);
 
-    // kleine zufällige Initialgewichte (deterministisch)
+    // small random initial weights (deterministic)
     std::vector<float> W((size_t)np.n_post * np.n_pre);
     for (size_t kk = 0; kk < W.size(); ++kk)
         W[kk] = 0.1f + 0.2f * float((kk * 1103515245u + 12345u) & 0xFFFF) / 65535.0f;
@@ -202,7 +202,7 @@ static int run_phaseC() {
     const float on_hz = 150.0f, off_hz = 0.0f;
     std::vector<float> zero(N, 0.0f);
 
-    // Training: zufällige Musterreihenfolge (deterministischer LCG, kein RNG-Builtin)
+    // training: random pattern order (deterministic LCG, no RNG builtin)
     unsigned long long order = 88172645463325252ull;
     for (int s = 0; s < n_present; ++s) {
         order = order * 6364136223846793005ull + 1442695040888963407ull;
@@ -213,7 +213,7 @@ static int run_phaseC() {
         for (int t = 0; t < rest_steps; ++t) net.step_with_rates(zero, false);
     }
 
-    // Analyse: Antwortmatrix responses[M*K] (kein Lernen)
+    // analysis: response matrix responses[M*K] (no learning)
     const int analysis_steps = 80;
     std::vector<long> responses((size_t)np.n_post * K, 0);
     for (int k = 0; k < K; ++k) {
@@ -229,7 +229,7 @@ static int run_phaseC() {
     }
 
     // Report
-    std::printf("Antwortmatrix (Neuron x Muster), Spikes:\n");
+    std::printf("Response matrix (neuron x pattern), spikes:\n");
     for (int j = 0; j < np.n_post; ++j) {
         std::printf("  N%2d:", j);
         for (int k = 0; k < K; ++k) std::printf(" %4ld", responses[(size_t)j * K + k]);
@@ -239,20 +239,20 @@ static int run_phaseC() {
     std::printf("patterns_covered = %d/%d, mean_selectivity = %.3f\n",
                 r.patterns_covered, K, r.mean_selectivity);
 
-    // Matrix als float dumpen (für optionale Heatmap)
+    // dump matrix as float (for optional heatmap)
     std::vector<float> rf(responses.begin(), responses.end());
     write_weights("selectivity_phaseC.bin", rf, np.n_post, K);
     return 0;
 }
 
-// Startparameter für Phase A (werden im Tuning justiert).
+// Initial parameters for phase A (adjusted during tuning).
 static NetParams phaseA_params(int n) {
     NetParams np;
-    np.n_pre = n; np.n_post = 4;            // A = 4 Aktionen
+    np.n_pre = n; np.n_post = 4;            // A = 4 actions
     np.w_inh = 0.6f;
     np.w_norm = 0.2f * n;
-    np.lif.v_thresh = 0.15f;                // wie Phase C (Bootstrap des Feuerns)
-    np.lif.theta_plus = 0.0f;               // Homöostase aus
+    np.lif.v_thresh = 0.15f;                // like phase C (bootstrap firing)
+    np.lif.theta_plus = 0.0f;               // homeostasis off
     np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.015f; np.stdp.w_max = 1.0f;
     return np;
 }
@@ -264,7 +264,7 @@ static int run_phaseA() {
     Network net(np);
     net.set_rstdp_mode(true, /*elig_decay=*/0.95f, /*lr=*/0.02f);
 
-    // kleine zufällige Initialgewichte (deterministisch)
+    // small random initial weights (deterministic)
     std::vector<float> W((size_t)np.n_post * np.n_pre);
     for (size_t kk = 0; kk < W.size(); ++kk)
         W[kk] = 0.15f + 0.1f * float((kk * 1103515245u + 12345u) & 0xFFFF) / 65535.0f;
@@ -277,23 +277,23 @@ static int run_phaseA() {
     std::vector<float> zero(N, 0.0f);
 
     unsigned long long order = 88172645463325252ull;
-    std::vector<int> recent;   // letzte `window` Ergebnisse (1=korrekt)
+    std::vector<int> recent;   // last `window` results (1=correct)
 
     for (int trial = 0; trial < n_trials; ++trial) {
         order = order * 6364136223846793005ull + 1442695040888963407ull;
-        int s = (int)((order >> 33) % (unsigned)S);        // Reiz
+        int s = (int)((order >> 33) % (unsigned)S);        // stimulus
         auto rates = pattern_to_rates(ps, s, on_hz, off_hz);
 
         net.clear_eligibility();
         std::vector<long> cnt(A, 0);
         for (int t = 0; t < present_steps; ++t) {
-            net.step_with_rates(rates, /*learn=*/true);     // akkumuliert Eligibility
+            net.step_with_rates(rates, /*learn=*/true);     // accumulates eligibility
             auto sp = net.post_spikes();
             for (int a = 0; a < A; ++a) cnt[a] += sp[a];
         }
         int action = 0; for (int a = 1; a < A; ++a) if (cnt[a] > cnt[action]) action = a;
-        int correct = s;                                    // triviale Umgebung
-        float d = (action == correct) ? 1.0f : -1.0f;       // Dopamin
+        int correct = s;                                    // trivial environment
+        float d = (action == correct) ? 1.0f : -1.0f;       // dopamine
         net.apply_reward(d);
         net.normalize();
         for (int t = 0; t < rest_steps; ++t) net.step_with_rates(zero, false);
@@ -307,26 +307,26 @@ static int run_phaseA() {
         }
     }
     int w = 0; for (int v : recent) w += v;
-    std::printf("phase A done: final hit-rate(last %d) = %.1f%% (Zufall = %.1f%%)\n",
+    std::printf("phase A done: final hit-rate(last %d) = %.1f%% (random = %.1f%%)\n",
                 (int)recent.size(), 100.0 * w / recent.size(), 100.0 / A);
     return 0;
 }
 
-// Startparameter für Phase B (werden im Tuning justiert).
+// Initial parameters for phase B (adjusted during tuning).
 static NetParams phaseB_params(int n) {
     NetParams np;
-    np.n_pre = n; np.n_post = 2;            // 2 Aktionen: links/rechts
+    np.n_pre = n; np.n_post = 2;            // 2 actions: left/right
     np.w_inh = 0.6f;
     np.w_norm = 0.2f * n;
-    np.lif.v_thresh = 0.15f;                // Bootstrap des Feuerns (wie Phase A/C)
-    np.lif.theta_plus = 0.0f;               // Homöostase aus
+    np.lif.v_thresh = 0.15f;                // bootstrap firing (like phase A/C)
+    np.lif.theta_plus = 0.0f;               // homeostasis off
     np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.015f; np.stdp.w_max = 1.0f;
     return np;
 }
 
 static int run_phaseB() {
     const int N = 64, L = 7, FOOD = 3, A = 2;
-    PatternSet ps = make_patterns(N, L);     // L disjunkte Positions-Muster
+    PatternSet ps = make_patterns(N, L);     // L disjoint position patterns
     NetParams np = phaseB_params(N);
     Network net(np);
     net.set_rstdp_mode(true, /*elig_decay=*/0.98f, /*lr=*/0.02f);
@@ -339,7 +339,7 @@ static int run_phaseB() {
 
     const int present_steps = 30, max_steps = 2 * L, n_episodes = 5000;
     const float on_hz = 150.0f, off_hz = 0.0f;
-    const float lr0 = 0.03f, lr_halflife = 1500.0f;   // Lernraten-Annealing (Stabilität)
+    const float lr0 = 0.03f, lr_halflife = 1500.0f;   // learning-rate annealing (stability)
     const int window = 200;
     std::vector<float> zero(N, 0.0f);
 
@@ -349,10 +349,10 @@ static int run_phaseB() {
     for (int ep = 0; ep < n_episodes; ++ep) {
         order = order * 6364136223846793005ull + 1442695040888963407ull;
         int start = (int)((order >> 33) % (unsigned)L);
-        if (start == FOOD) start = (start + 1) % L;   // nicht auf dem Futter starten
+        if (start == FOOD) start = (start + 1) % L;   // do not start on the food
         Track tr = track_make(L, FOOD, start);
 
-        // Lernrate sinkt über die Episoden -> konvergierte Politik wird stabilisiert
+        // learning rate decays over the episodes -> the converged policy is stabilized
         net.set_rstdp_mode(true, 0.98f, lr0 / (1.0f + ep / lr_halflife));
 
         net.clear_eligibility();
@@ -361,15 +361,15 @@ static int run_phaseB() {
             auto rates = pattern_to_rates(ps, tr.pos, on_hz, off_hz);
             std::vector<long> cnt(A, 0);
             for (int t = 0; t < present_steps; ++t) {
-                net.step_with_rates(rates, /*learn=*/true);   // Eligibility akkumuliert
+                net.step_with_rates(rates, /*learn=*/true);   // accumulates eligibility
                 auto sp = net.post_spikes();
                 for (int a = 0; a < A; ++a) cnt[a] += sp[a];
             }
-            int action = (cnt[1] > cnt[0]) ? 1 : 0;           // bei Gleichstand links
+            int action = (cnt[1] > cnt[0]) ? 1 : 0;           // ties go left
             track_step(tr, action, reward, done);
             ++steps;
         }
-        // Verzögerte Belohnung am Episodenende auf die gesamte akkumulierte Eligibility
+        // delayed reward at episode end on the entire accumulated eligibility
         net.apply_reward(done ? 1.0f : -1.0f);
         net.normalize();
 
@@ -389,12 +389,12 @@ static int run_phaseB() {
         }
     }
     int s = 0; for (int v : recent_success) s += v;
-    std::printf("phase B done: success(last %d) = %.1f%% (Optimum avg-steps ~2.0)\n",
+    std::printf("phase B done: success(last %d) = %.1f%% (optimal avg-steps ~2.0)\n",
                 (int)recent_success.size(), 100.0 * s / recent_success.size());
     return 0;
 }
 
-// Kombinierte Beobachtung: [Position | Futter] als Eingaberaten (place-cells).
+// Combined observation: [position | food] as input rates (place cells).
 static std::vector<float> phaseD_obs(const PatternSet& ps_pos, const PatternSet& ps_food,
                                      int pos, int food, float on_hz, float off_hz) {
     auto rp = pattern_to_rates(ps_pos, pos, on_hz, off_hz);
@@ -410,7 +410,7 @@ static int run_phaseD() {
     const int NPOS = 32, NFOOD = 32, N = NPOS + NFOOD, L = 7, A = 2;
     PatternSet ps_pos  = make_patterns(NPOS, L);
     PatternSet ps_food = make_patterns(NFOOD, L);
-    NetParams np = phaseB_params(N);            // n_pre=N, n_post=2, R-STDP-Setup wie Phase B
+    NetParams np = phaseB_params(N);            // n_pre=N, n_post=2, R-STDP setup like phase B
     Network net(np);
 
     std::vector<float> W((size_t)np.n_post * np.n_pre);
@@ -438,7 +438,7 @@ static int run_phaseD() {
         net.set_rstdp_mode(true, 0.98f, lr0 / (1.0f + ep / lr_halflife));
         bool done = false; float reward = 0.0f; int steps = 0;
         while (!done && steps < max_steps) {
-            // Reward-Shaping: Sofort-Belohnung pro Schritt (näher zum Futter = +1)
+            // reward shaping: immediate reward per step (closer to the food = +1)
             int old_dist = (tr.pos > tr.food) ? (tr.pos - tr.food) : (tr.food - tr.pos);
             auto rates = phaseD_obs(ps_pos, ps_food, tr.pos, tr.food, on_hz, off_hz);
             net.clear_eligibility();
@@ -472,7 +472,7 @@ static int run_phaseD() {
         }
     }
 
-    // Generalisierungs-Eval: greedy (kein Lernen) über ALLE (start,food)-Paare
+    // generalization eval: greedy (no learning) over ALL (start,food) pairs
     int pairs = 0, solved = 0; long tot_steps = 0;
     for (int start = 0; start < L; ++start)
         for (int food = 0; food < L; ++food) {
@@ -500,7 +500,7 @@ static int run_phaseD() {
     return 0;
 }
 
-// XOR-Encoder: 4 Subpopulationen [A0|A1|B0|B1] je 16 Neuronen (N=64).
+// XOR encoder: 4 subpopulations [A0|A1|B0|B1] of 16 neurons each (N=64).
 static std::vector<float> xor_obs(int a, int b, float on_hz, float off_hz) {
     std::vector<float> rates(64, off_hz);
     int a_base = a ? 16 : 0;     // A1 : A0
@@ -509,7 +509,7 @@ static std::vector<float> xor_obs(int a, int b, float on_hz, float off_hz) {
     return rates;
 }
 
-// Greedy-Eval (kein Lernen) über alle 4 Kombinationen, einschichtig. Liefert #korrekt (0..4).
+// Greedy eval (no learning) over all 4 combinations, single-layer. Returns #correct (0..4).
 static int xor_eval_single(Network& net, int present_steps, float on_hz) {
     std::vector<float> z(64, 0.0f);
     int correct = 0;
@@ -520,13 +520,13 @@ static int xor_eval_single(Network& net, int present_steps, float on_hz) {
             net.step_with_rates(rates, false);
             auto sp = net.post_spikes(); c0 += sp[0]; c1 += sp[1];
         }
-        for (int t = 0; t < 10; ++t) net.step_with_rates(z, false);   // Ruhe zwischen Kombis
+        for (int t = 0; t < 10; ++t) net.step_with_rates(z, false);   // rest between combos
         if (((c1 > c0) ? 1 : 0) == (a ^ b)) ++correct;
     }
     return correct;
 }
 
-// Greedy-Eval, zweischichtig.
+// Greedy eval, two-layer.
 static int xor_eval_two(Network& hidden, Network& motor, int present_steps, float on_hz) {
     std::vector<float> z(64, 0.0f);
     int correct = 0;
@@ -547,7 +547,7 @@ static int xor_eval_two(Network& hidden, Network& motor, int present_steps, floa
     return correct;
 }
 
-// Diagnose: Hidden-Spike-Antwort je Neuron x Kombination (00,01,10,11).
+// Diagnostic: hidden spike response per neuron x combination (00,01,10,11).
 static void xor_hidden_report(Network& hidden, int present_steps, float on_hz, int H) {
     std::vector<float> z(64, 0.0f);
     std::vector<std::vector<long>> mat(H, std::vector<long>(4, 0));
@@ -562,7 +562,7 @@ static void xor_hidden_report(Network& hidden, int present_steps, float on_hz, i
         for (int t = 0; t < 10; ++t) hidden.step_with_rates(z, false);
         ++col;
     }
-    std::printf("  Hidden-Antwort (Neuron x Kombi 00,01,10,11):\n");
+    std::printf("  Hidden response (neuron x combo 00,01,10,11):\n");
     for (int j = 0; j < H; ++j) {
         std::printf("    H%2d:", j);
         for (int c = 0; c < 4; ++c) std::printf(" %4ld", mat[j][c]);
@@ -570,13 +570,13 @@ static void xor_hidden_report(Network& hidden, int present_steps, float on_hz, i
     }
 }
 
-// Diagnose: ist der feste Hidden-Code XOR-linear-separierbar? Isoliert Hidden vs. Readout.
+// Diagnostic: is the fixed hidden code XOR-linearly-separable? Isolates hidden vs. readout.
 static int run_phaseE_diag() {
     const int N = 64, H = 256;
     NetParams nh; nh.n_pre = N; nh.n_post = H; nh.w_inh = 0.0f; nh.w_norm = 0.2f * N;
     nh.lif.v_thresh = 1.2f; nh.lif.theta_plus = 0.0f;
     Network hidden(nh);
-    std::vector<float> Wh((size_t)H * N, 0.0f);   // spärliche Konnektivität (K_in pro Neuron)
+    std::vector<float> Wh((size_t)H * N, 0.0f);   // sparse connectivity (K_in per neuron)
     const int K_in = 6;
     for (int j = 0; j < H; ++j)
         for (int m = 0; m < K_in; ++m) {
@@ -605,10 +605,10 @@ static int run_phaseE_diag() {
     }
     for (int c = 0; c < 4; ++c) {
         double s = 0, nz = 0; for (int j = 0; j < H; ++j) { s += code[c][j]; if (code[c][j] > 0.5) ++nz; }
-        std::printf("Kombi %d (xor=%d): Hidden-Aktivitaet=%.1f, aktive Neuronen=%.0f\n",
+        std::printf("Combo %d (xor=%d): hidden activity=%.1f, active neurons=%.0f\n",
                     c, labels[c], s, nz);
     }
-    // Offline-Perzeptron (signierte Gewichte) auf die 4 mittleren Codes, Ziel = XOR.
+    // offline perceptron (signed weights) on the 4 mean codes, target = XOR.
     std::vector<double> w(H, 0.0); double bias = 0.0; const double lr = 0.01; int correct = 0;
     for (int epoch = 0; epoch < 5000; ++epoch) {
         correct = 0;
@@ -621,15 +621,15 @@ static int run_phaseE_diag() {
         }
         if (correct == 4) break;
     }
-    std::printf("Offline-Perzeptron auf Hidden-Code: %d/4 XOR-Faelle trennbar -> %s\n",
+    std::printf("Offline perceptron on hidden code: %d/4 XOR cases separable -> %s\n",
                 correct, correct == 4
-                    ? "Hidden-Code IST linear separierbar; Bug liegt im spikenden Readout."
-                    : "Hidden-Code NICHT separierbar; das Hidden ist zu schwach/uneindeutig.");
+                    ? "hidden code IS linearly separable; bug is in the spiking readout."
+                    : "hidden code NOT separable; the hidden layer is too weak/ambiguous.");
     return 0;
 }
 
-// Online-Perzeptron (signierte Gewichte) — überwachter Readout mit lokalem
-// Lehrsignal (Kleinhirn-Purkinje/Kletterfaser-Modell). Kein Backprop.
+// Online perceptron (signed weights) — supervised readout with a local
+// teaching signal (cerebellar Purkinje/climbing-fiber model). No backprop.
 struct Perceptron {
     std::vector<double> w; double bias = 0.0;
     explicit Perceptron(int n) : w((size_t)n, 0.0) {}
@@ -644,7 +644,7 @@ struct Perceptron {
     }
 };
 
-// Normalisierter Hidden-Spike-Raten-Vektor für eine Kombination (ein Lauf, kein Lernen).
+// Normalized hidden spike-rate vector for one combination (single run, no learning).
 static std::vector<double> hidden_code(Network& hidden, int a, int b,
                                        int present_steps, float on_hz, int H) {
     std::vector<double> h((size_t)H, 0.0);
@@ -660,16 +660,16 @@ static std::vector<double> hidden_code(Network& hidden, int a, int b,
     return h;
 }
 
-// Kleinhirn-/Marr-Albus-Modell: festes spärliches spikendes Hidden-Areal
-// (Körnerzellen) + überwachter Delta-Regel-Readout (Purkinje, Kletterfaser-Lehrsignal).
-// Vergleich: derselbe Readout auf Roh-Eingabe (scheitert) vs. auf Hidden-Code (löst XOR).
+// Cerebellar/Marr-Albus model: fixed sparse spiking hidden area
+// (granule cells) + supervised delta-rule readout (Purkinje, climbing-fiber teaching signal).
+// Comparison: the same readout on raw input (fails) vs. on hidden code (solves XOR).
 static int run_phaseE() {
     const int N = 64, H = 256;
     const int present_steps = 120, n_trials = 3000, window = 300;
     const float on_hz = 150.0f;
 
-    // Festes verstecktes Areal: spärliche Zufalls-Konnektivität, moderate Schwelle
-    // (Rektifizierung) -> combo-selektive, linear separierbare Codes.
+    // Fixed hidden area: sparse random connectivity, moderate threshold
+    // (rectification) -> combo-selective, linearly separable codes.
     NetParams nh; nh.n_pre = N; nh.n_post = H; nh.w_inh = 0.0f; nh.w_norm = 0.2f * N;
     nh.lif.v_thresh = 1.05f; nh.lif.theta_plus = 0.0f;
     Network hidden(nh);
@@ -682,7 +682,7 @@ static int run_phaseE() {
         }
     hidden.set_weights(Wh); hidden.normalize();
 
-    Perceptron ctrl(4), deep(H);   // ctrl: Readout auf Eingabe; deep: Readout auf Hidden
+    Perceptron ctrl(4), deep(H);   // ctrl: readout on input; deep: readout on hidden
     std::vector<int> rc, rd;
     unsigned long long order = 88172645463325252ull;
     for (int tr = 0; tr < n_trials; ++tr) {
@@ -697,7 +697,7 @@ static int run_phaseE() {
         if ((int)rc.size() > window) { rc.erase(rc.begin()); rd.erase(rd.begin()); }
         if ((tr + 1) % 250 == 0) {
             int sc = 0, sd = 0; for (int v : rc) sc += v; for (int v : rd) sd += v;
-            std::printf("  trial %d: Kontrolle=%.1f%%  Tief=%.1f%%\n",
+            std::printf("  trial %d: control=%.1f%%  deep=%.1f%%\n",
                         tr + 1, 100.0 * sc / rc.size(), 100.0 * sd / rd.size());
         }
     }
@@ -710,34 +710,34 @@ static int run_phaseE() {
         auto h = hidden_code(hidden, a, b, present_steps, on_hz, H);
         if (deep.predict(h) == label) ++ed;
     }
-    std::printf("Kontrolle (Readout auf Eingabe):  greedy-eval = %d/4\n", ec);
-    std::printf("Tiefes Hirn (Readout auf Hidden): greedy-eval = %d/4\n", ed);
+    std::printf("Control (readout on input):    greedy-eval = %d/4\n", ec);
+    std::printf("Deep brain (readout on hidden): greedy-eval = %d/4\n", ed);
     std::printf("%s\n", (ed == 4 && ec < 4)
-        ? ">>> XOR durch die Tiefe geloest (Kontrolle scheitert, tiefes Hirn 4/4)."
-        : ">>> (noch kein klarer Kontrast)");
+        ? ">>> XOR solved through depth (control fails, deep brain 4/4)."
+        : ">>> (no clear contrast yet)");
     return 0;
 }
 
 // ===========================================================================
-// Phase F: Echtes lokales Tiefenlernen via Feedback Alignment.
+// Phase F: True local deep learning via Feedback Alignment.
 //
-// Anders als Phase E (Hidden FEST, nur Readout lernt) lernt hier die VERSTECKTE
-// Schicht selbst — mit Credit-Assignment OHNE Backprop und OHNE Weight-Transport.
-// Der Output-Fehler e_k = ziel_k - rate_k wird durch FESTE ZUFALLS-Rückkopplungen
-// B (H x 2) an die Hidden-Schicht projiziert: delta_j = sum_k B[j,k]*e_k. Jede
-// Synapse updatet rein lokal als Drei-Faktor-Regel:
-//   dW = lr * (Pre-Trace x Post-Trace, akkumuliert in Eligibility) * Modulator.
-// Output-Schicht: Modulator = e_k (Delta-Regel). Hidden-Schicht: Modulator = delta_j
-// (projizierter Fehler). Das ist Feedback Alignment (Lillicrap 2016) als spikende
-// Drei-Faktor-Plastizität — der biologisch plausible Ersatz für Backprop.
+// Unlike phase E (hidden FIXED, only readout learns), here the HIDDEN layer
+// learns itself — with credit assignment WITHOUT backprop and WITHOUT weight
+// transport. The output error e_k = target_k - rate_k is projected to the hidden
+// layer through FIXED RANDOM feedback B (H x 2): delta_j = sum_k B[j,k]*e_k. Each
+// synapse updates purely locally as a three-factor rule:
+//   dW = lr * (pre-trace x post-trace, accumulated in eligibility) * modulator.
+// Output layer: modulator = e_k (delta rule). Hidden layer: modulator = delta_j
+// (projected error). This is Feedback Alignment (Lillicrap 2016) as spiking
+// three-factor plasticity — the biologically plausible substitute for backprop.
 //
-// Kontrast (beweist, dass die TIEFE GELERNT wurde, nicht fest geschenkt):
-//   (1) einschichtig            -> XOR beweisbar unlösbar (<=2/4)
-//   (2) Hidden EINGEFROREN       -> kleiner Zufalls-Code trennt XOR nicht (<4/4)
-//   (3) Hidden LERNEND via FA    -> 4/4
+// Contrast (proves the DEPTH was LEARNED, not handed over fixed):
+//   (1) single-layer           -> XOR provably unsolvable (<=2/4)
+//   (2) hidden FROZEN           -> small random code does not separate XOR (<4/4)
+//   (3) hidden LEARNING via FA  -> 4/4
 // ===========================================================================
 
-// Feste ±1-Zufalls-Rückkopplungsmatrix B (H x K), deterministisch (LCG, kein RNG).
+// Fixed +-1 random feedback matrix B (H x K), deterministic (LCG, no RNG).
 static std::vector<float> make_feedback(int H, int K) {
     std::vector<float> B((size_t)H * K);
     unsigned long long s = 0x5DEECE66Dull;
@@ -749,8 +749,8 @@ static std::vector<float> make_feedback(int H, int K) {
     return B;
 }
 
-// Deterministische kleine Zufalls-Initialgewichte (wie in den anderen Phasen).
-// salt variiert die "Zufalls"-Initialisierung (verschiedene Netz-Instanzen).
+// Deterministic small random initial weights (as in the other phases).
+// salt varies the "random" initialization (different network instances).
 static std::vector<float> init_weights(int n_post, int n_pre, float lo, float span,
                                        unsigned salt = 0) {
     std::vector<float> W((size_t)n_post * n_pre);
@@ -759,12 +759,12 @@ static std::vector<float> init_weights(int n_post, int n_pre, float lo, float sp
     return W;
 }
 
-// Hängt einen stets feuernden Bias-Eingang an einen Spike-Vektor an.
+// Appends an always-firing bias input to a spike vector.
 static std::vector<unsigned char> with_bias(const std::vector<unsigned char>& h) {
     std::vector<unsigned char> v = h; v.push_back(1); return v;
 }
 
-// Spikt das Netz greedy (kein Lernen) auf eine Kombination und liefert Output-Counts.
+// Spikes the network greedily (no learning) on one combination and returns output counts.
 static void fwd_two(Network& hidden, Network& out, int a, int b, int H,
                     int present_steps, float on_hz, long& c0, long& c1) {
     std::vector<float> z(64, 0.0f);
@@ -781,7 +781,7 @@ static void fwd_two(Network& hidden, Network& out, int a, int b, int H,
     }
 }
 
-// Greedy-Eval des zweischichtigen Netzes über alle 4 XOR-Kombis. Liefert #korrekt.
+// Greedy eval of the two-layer network over all 4 XOR combos. Returns #correct.
 static int eval_two(Network& hidden, Network& out, int H, int present_steps, float on_hz,
                     bool verbose = false) {
     int correct = 0;
@@ -790,14 +790,14 @@ static int eval_two(Network& hidden, Network& out, int H, int present_steps, flo
         int pred = (c1 > c0) ? 1 : 0, lbl = a ^ b;
         if (pred == lbl) ++correct;
         if (verbose)
-            std::printf("    Kombi %d%d (xor=%d): out0=%3ld out1=%3ld -> pred=%d %s\n",
-                        a, b, lbl, c0, c1, pred, pred == lbl ? "ok" : "FALSCH");
+            std::printf("    Combo %d%d (xor=%d): out0=%3ld out1=%3ld -> pred=%d %s\n",
+                        a, b, lbl, c0, c1, pred, pred == lbl ? "ok" : "WRONG");
     }
     return correct;
 }
 
-// Diagnose: ist der AKTUELLE Hidden-Code linear XOR-separierbar? Offline-Perzeptron
-// auf die mittleren Hidden-Raten der 4 Kombis (isoliert die Repräsentation vom Readout).
+// Diagnostic: is the CURRENT hidden code linearly XOR-separable? Offline perceptron
+// on the mean hidden rates of the 4 combos (isolates the representation from the readout).
 static int hidden_separable(Network& hidden, int H, int present_steps, float on_hz) {
     std::vector<float> z(64, 0.0f);
     std::vector<std::vector<double>> code(4, std::vector<double>(H, 0.0));
@@ -832,32 +832,32 @@ static int hidden_separable(Network& hidden, int H, int present_steps, float on_
     return correct;
 }
 
-// Hidden-Parameter (klein genug, dass Zufall XOR NICHT trennt -> Lernen muss es leisten).
+// Hidden parameters (small enough that random does NOT separate XOR -> learning must do it).
 static NetParams phaseF_hidden_params(int N, int H) {
     NetParams np;
     np.n_pre = N; np.n_post = H;
     np.w_inh = 0.0f;
     np.w_norm = 0.2f * N;
-    np.lif.v_thresh = 0.5f; np.lif.theta_plus = 0.0f;   // robustes, balanciertes Feuern
+    np.lif.v_thresh = 0.5f; np.lif.theta_plus = 0.0f;   // robust, balanced firing
     np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.015f; np.stdp.w_max = 1.0f;
     return np;
 }
-// Output-Readout nach dem bewährten Phase-A-Rezept: zwei Aktionsneuronen mit
-// Winner-take-all (laterale Hemmung) und niedriger Bootstrap-Schwelle. Die
-// Konkurrenz verstärkt kleine Hidden-Unterschiede zu einer klaren Entscheidung;
-// die Delta-Regel differenziert die beiden Neuronen (out1 -> xor=1-aktive Hidden).
+// Output readout following the proven phase-A recipe: two action neurons with
+// winner-take-all (lateral inhibition) and a low bootstrap threshold. The
+// competition amplifies small hidden differences into a clear decision;
+// the delta rule differentiates the two neurons (out1 -> xor=1-active hidden).
 static NetParams phaseF_out_params(int n_in) {
     NetParams np;
     np.n_pre = n_in; np.n_post = 2;
-    np.w_inh = 0.6f;                 // WTA-Konkurrenz (wie Phase A)
+    np.w_inh = 0.6f;                 // WTA competition (like phase A)
     np.w_norm = 0.2f * n_in;
-    np.lif.v_thresh = 0.15f; np.lif.theta_plus = 0.0f;   // Bootstrap des Feuerns
+    np.lif.v_thresh = 0.15f; np.lif.theta_plus = 0.0f;   // bootstrap firing
     np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.015f; np.stdp.w_max = 1.0f;
     return np;
 }
 
-// Trainiert ein zweischichtiges Netz auf XOR. learn_hidden=false friert die Hidden-
-// Schicht ein (Kontrolle: nur Readout lernt, wie Phase E aber mit kleinem Zufalls-H).
+// Trains a two-layer network on XOR. learn_hidden=false freezes the hidden
+// layer (control: only readout learns, like phase E but with a small random H).
 static void train_two(Network& hidden, Network& out, const std::vector<float>& B,
                       int H, bool learn_hidden, int n_trials, int present_steps,
                       float on_hz, float lr_h0, float lr_o0) {
@@ -869,7 +869,7 @@ static void train_two(Network& hidden, Network& out, const std::vector<float>& B
         int label = a ^ b;
         float t0 = (label == 0) ? 1.0f : 0.0f, t1 = (label == 1) ? 1.0f : 0.0f;
 
-        // Lernraten-Annealing -> stabilisiert die konvergierte Lösung (wie Phase B/D).
+        // learning-rate annealing -> stabilizes the converged solution (like phase B/D).
         float lr_h = lr_h0 / (1.0f + tr / 1500.0f);
         float lr_o = lr_o0 / (1.0f + tr / 1500.0f);
         hidden.set_rstdp_mode(true, 0.95f, lr_h);
@@ -879,38 +879,38 @@ static void train_two(Network& hidden, Network& out, const std::vector<float>& B
         auto rates = xor_obs(a, b, on_hz, 0.0f);
         long c0 = 0, c1 = 0;
         for (int t = 0; t < present_steps; ++t) {
-            hidden.step_with_rates(rates, /*learn=*/true);            // Hidden-Eligibility
-            out.step_with_pre_spikes(hidden.post_spikes(), /*learn=*/true);  // Out-Eligibility
+            hidden.step_with_rates(rates, /*learn=*/true);            // hidden eligibility
+            out.step_with_pre_spikes(hidden.post_spikes(), /*learn=*/true);  // out eligibility
             auto os = out.post_spikes(); c0 += os[0]; c1 += os[1];
         }
         float y0 = (float)c0 / present_steps, y1 = (float)c1 / present_steps;
-        float e0 = t0 - y0, e1 = t1 - y1;                            // Output-Fehler
+        float e0 = t0 - y0, e1 = t1 - y1;                            // output error
 
-        out.apply_reward_vec({e0, e1});                              // Delta-Readout
+        out.apply_reward_vec({e0, e1});                              // delta readout
         if (learn_hidden) {
             std::vector<float> delta(H);
             for (int j = 0; j < H; ++j)
-                delta[j] = B[(size_t)j * 2 + 0] * e0 + B[(size_t)j * 2 + 1] * e1;  // FA-Projektion
+                delta[j] = B[(size_t)j * 2 + 0] * e0 + B[(size_t)j * 2 + 1] * e1;  // FA projection
             hidden.apply_reward_vec(delta);
             hidden.normalize();
         }
         out.normalize();
-        for (int t = 0; t < 10; ++t) {                               // Ruhe zwischen Trials
+        for (int t = 0; t < 10; ++t) {                               // rest between trials
             hidden.step_with_rates(z, false);
             out.step_with_pre_spikes(hidden.post_spikes(), false);
         }
     }
 }
 
-// Sweep: für welche (H, v_thresh) ist der ZUFALLS-Hidden-Code XOR NICHT separierbar?
-// Genau dort ist Hidden-Lernen NOTWENDIG -> sauberer Tiefenlern-Beweis. Pro (H,thr)
-// werden mehrere Zufalls-Inits gemittelt; "sep" = Anteil der Inits, die schon 4/4 trennen.
+// Sweep: for which (H, v_thresh) is the RANDOM hidden code NOT XOR-separable?
+// Exactly there hidden learning is NECESSARY -> clean deep-learning proof. Per (H,thr)
+// several random inits are averaged; "sep" = fraction of inits that already separate 4/4.
 static int run_phaseF_sweep() {
     const int N = 64, present_steps = 60; const float on_hz = 150.0f;
     const int Hs[] = {2, 3, 4, 6, 8, 12, 16};
     const float thrs[] = {0.6f, 1.0f, 1.5f, 2.0f};
     const int seeds = 5;
-    std::printf("Zufalls-Hidden XOR-Separierbarkeit (Anteil der %d Inits mit 4/4):\n", seeds);
+    std::printf("Random-hidden XOR separability (fraction of %d inits with 4/4):\n", seeds);
     std::printf("  H \\ thr ");
     for (float th : thrs) std::printf("  %4.1f", th);
     std::printf("\n");
@@ -933,16 +933,16 @@ static int run_phaseF_sweep() {
     return 0;
 }
 
-// Probe: misst (ohne Training) das Feuerregime von Hidden und Output je XOR-Kombi,
-// für mehrere Output-Schwellen/Skalen. Ziel: ein Regime, in dem der Output GRADUELL
-// (nicht tot, nicht gesättigt) auf Hidden-Unterschiede reagiert.
+// Probe: measures (without training) the firing regime of hidden and output per XOR combo,
+// for several output thresholds/scales. Goal: a regime where the output responds GRADUALLY
+// (not dead, not saturated) to hidden differences.
 static int run_phaseF_probe() {
     const int N = 64, H = 16, present_steps = 60; const float on_hz = 150.0f;
     Network hidden(phaseF_hidden_params(N, H));
     hidden.set_weights(init_weights(H, N, 0.1f, 0.2f)); hidden.normalize();
 
-    // Hidden-Aktivität je Kombi
-    std::printf("Hidden-Spikes gesamt je Kombi (H=%d, thr=%.2f):\n", H, 1.0f);
+    // hidden activity per combo
+    std::printf("Total hidden spikes per combo (H=%d, thr=%.2f):\n", H, 1.0f);
     for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) {
         std::vector<float> z(64, 0.0f);
         auto rates = xor_obs(a, b, on_hz, 0.0f);
@@ -952,10 +952,10 @@ static int run_phaseF_probe() {
             auto sp = hidden.post_spikes(); for (int j = 0; j < H; ++j) tot += sp[j];
         }
         for (int t = 0; t < 10; ++t) hidden.step_with_rates(z, false);
-        std::printf("  %d%d: %ld  (%.2f/Schritt)\n", a, b, tot, (double)tot/present_steps);
+        std::printf("  %d%d: %ld  (%.2f/step)\n", a, b, tot, (double)tot/present_steps);
     }
 
-    // Output-Feuern bei verschiedenen (v_thresh, w_norm-Skala), Zufalls-Readout.
+    // output firing at various (v_thresh, w_norm scale), random readout.
     const float thrs[] = {0.15f, 0.3f, 0.5f};
     const float scales[] = {0.2f, 0.5f, 1.0f, 2.0f};
     for (float th : thrs) for (float sc : scales) {
@@ -979,7 +979,7 @@ static int run_phaseF_probe() {
             }
             ++col;
         }
-        std::printf("  thr=%.2f scale=%.1f: out-Spikes/Kombi = %ld %ld %ld %ld\n",
+        std::printf("  thr=%.2f scale=%.1f: out-spikes/combo = %ld %ld %ld %ld\n",
                     th, sc, o[0], o[1], o[2], o[3]);
     }
     return 0;
@@ -991,12 +991,12 @@ static int run_phaseF() {
     const float on_hz = 150.0f, lr_h0 = 0.04f, lr_o0 = 0.04f;
     std::vector<float> B = make_feedback(H, 2);
 
-    std::printf("=== Phase F: Echtes lokales Tiefenlernen (Feedback Alignment) ===\n");
-    std::printf("Hidden H=%d, kein Backprop, kein Weight-Transport.\n\n", H);
+    std::printf("=== Phase F: True local deep learning (Feedback Alignment) ===\n");
+    std::printf("Hidden H=%d, no backprop, no weight transport.\n\n", H);
 
-    // --- Kontrolle 1: einschichtig (XOR beweisbar unlösbar) ----------------
+    // --- control 1: single-layer (XOR provably unsolvable) ----------------
     {
-        NetParams np = phaseF_out_params(N);   // n_pre=N -> Readout direkt auf Eingabe
+        NetParams np = phaseF_out_params(N);   // n_pre=N -> readout directly on input
         Network single(np);
         single.set_weights(init_weights(np.n_post, np.n_pre, 0.15f, 0.1f));
         single.normalize();
@@ -1030,25 +1030,25 @@ static int run_phaseF() {
             for (int t = 0; t < 10; ++t) single.step_with_rates(z, false);
             if (((c1 > c0) ? 1 : 0) == (a ^ b)) ++correct;
         }
-        std::printf("(1) einschichtig (kein Hidden):        greedy-eval = %d/4\n", correct);
+        std::printf("(1) single-layer (no hidden):          greedy-eval = %d/4\n", correct);
     }
 
-    // --- Kontrolle 2: zweischichtig, Hidden EINGEFROREN --------------------
+    // --- control 2: two-layer, hidden FROZEN --------------------
     int frozen_eval, frozen_sep;
     {
         Network hidden(phaseF_hidden_params(N, H));
         Network out(phaseF_out_params(H));
         hidden.set_weights(init_weights(H, N, 0.1f, 0.2f)); hidden.normalize();
         out.set_weights(init_weights(2, H, 0.15f, 0.1f));   out.normalize();
-        frozen_sep = hidden_separable(hidden, H, present_steps, on_hz);   // = init-Separierbarkeit
+        frozen_sep = hidden_separable(hidden, H, present_steps, on_hz);   // = init separability
         train_two(hidden, out, B, H, /*learn_hidden=*/false, n_trials, present_steps, on_hz, lr_h0, lr_o0);
-        std::printf("(2) Hidden EINGEFROREN (nur Readout):\n");
+        std::printf("(2) hidden FROZEN (readout only):\n");
         frozen_eval = eval_two(hidden, out, H, present_steps, on_hz, /*verbose=*/true);
-        std::printf("    greedy-eval = %d/4   [Hidden-Code separierbar: %d/4]\n",
+        std::printf("    greedy-eval = %d/4   [hidden code separable: %d/4]\n",
                     frozen_eval, frozen_sep);
     }
 
-    // --- Bedingung 3: zweischichtig, Hidden LERNEND via Feedback Alignment --
+    // --- condition 3: two-layer, hidden LEARNING via Feedback Alignment --
     int learned_eval, learned_sep_pre, learned_sep_post;
     {
         Network hidden(phaseF_hidden_params(N, H));
@@ -1057,77 +1057,77 @@ static int run_phaseF() {
         out.set_weights(init_weights(2, H, 0.15f, 0.1f));   out.normalize();
         learned_sep_pre = hidden_separable(hidden, H, present_steps, on_hz);
         train_two(hidden, out, B, H, /*learn_hidden=*/true, n_trials, present_steps, on_hz, lr_h0, lr_o0);
-        std::printf("(3) Hidden LERNEND via FA:\n");
+        std::printf("(3) hidden LEARNING via FA:\n");
         learned_eval = eval_two(hidden, out, H, present_steps, on_hz, /*verbose=*/true);
         learned_sep_post = hidden_separable(hidden, H, present_steps, on_hz);
         std::printf("    greedy-eval = %d/4   "
-                    "[Hidden-Code separierbar: vorher %d/4 -> nachher %d/4]\n",
+                    "[hidden code separable: before %d/4 -> after %d/4]\n",
                     learned_eval, learned_sep_pre, learned_sep_post);
     }
 
     std::printf("\n");
-    // Maßgeblicher Test: lineare XOR-Trennbarkeit des Hidden-Codes (= was ein lokaler
-    // Delta-Readout erreicht). Sie geht durch das FA-Lernen von NICHT-trennbar zu
-    // trennbar — eingefroren bleibt sie es nicht. (Der spikende 2-Neuronen-greedy-eval
-    // oben ist bei H=%d zu verrauscht und nur als Nebenmaß gedruckt.)
+    // Decisive test: linear XOR separability of the hidden code (= what a local
+    // delta readout achieves). It goes from NOT-separable to separable through the
+    // FA learning — frozen it does not. (The spiking 2-neuron greedy-eval above
+    // is too noisy at H=%d and is printed only as a secondary measure.)
     (void)learned_eval; (void)frozen_eval;
     bool win = (learned_sep_post == 4) && (learned_sep_pre < 4) && (frozen_sep < 4);
     if (win)
         std::printf(
-            ">>> ECHTES LOKALES TIEFENLERNEN: die versteckte Schicht hat sich durch rein\n"
-            "    lokale Drei-Faktor-Plastizitaet (Feedback Alignment, kein Backprop) so\n"
-            "    reorganisiert, dass der Hidden-Code XOR-LINEAR-TRENNBAR WURDE (vorher\n"
-            "    %d/4 -> nachher %d/4). Eingefroren (gleich grosse Zufallstiefe) bleibt bei\n"
-            "    %d/4 — die nutzbare Tiefe wurde GELERNT, nicht durch Zufall geschenkt.\n",
+            ">>> TRUE LOCAL DEEP LEARNING: the hidden layer reorganized itself through\n"
+            "    purely local three-factor plasticity (Feedback Alignment, no backprop) so\n"
+            "    that the hidden code BECAME XOR-LINEARLY-SEPARABLE (before\n"
+            "    %d/4 -> after %d/4). Frozen (equally large random depth) it stays at\n"
+            "    %d/4 — the usable depth was LEARNED, not handed over by chance.\n",
             learned_sep_pre, learned_sep_post, frozen_sep);
     else
-        std::printf(">>> (noch kein klarer Kontrast — Hyperparameter weiter justieren)\n");
+        std::printf(">>> (no clear contrast yet — keep tuning the hyperparameters)\n");
     return win ? 0 : 2;
 }
 
 // ===========================================================================
-// Phase G: Echtes lokales Tiefenlernen IM MASSSTAB — überwachte MNIST-
-// Klassifikation mit einer GELERNTEN versteckten Schicht via Feedback Alignment.
+// Phase G: True local deep learning AT SCALE — supervised MNIST
+// classification with a LEARNED hidden layer via Feedback Alignment.
 //
-// 784 Pixel -> H versteckte Spike-Neuronen -> 10 Klassenneuronen. Beide Schichten
-// lernen rein lokal: die Output-Schicht per Delta-Regel (Fehler e_k = ziel_k -
-// rate_k), die Hidden-Schicht per FA (Fehler durch feste Zufalls-B projiziert,
-// delta_j = sum_k B[j,k]*e_k). Kein Backprop, kein Weight-Transport.
+// 784 pixels -> H hidden spike neurons -> 10 class neurons. Both layers
+// learn purely locally: the output layer by delta rule (error e_k = target_k -
+// rate_k), the hidden layer by FA (error projected through fixed random B,
+// delta_j = sum_k B[j,k]*e_k). No backprop, no weight transport.
 //
-// Drei größengleiche Bedingungen trennen "Skalierung" von "Lernen":
-//   (1) flach          784 -> 10            (eine lernende Schicht)
-//   (2) tief, Hidden EINGEFROREN-zufällig   (nur Readout lernt; Zufallsmerkmale)
-//   (3) tief, Hidden GELERNT via FA          (beide Schichten lernen)
-// Gilt (3) > (2) bei gleicher Größe, dann bringt nicht die Neuronenzahl, sondern
-// das lokale Tiefenlernen die Leistung — die LLM-Logik in klein.
+// Three equally-sized conditions separate "scaling" from "learning":
+//   (1) shallow        784 -> 10            (one learning layer)
+//   (2) deep, hidden FROZEN-random          (only readout learns; random features)
+//   (3) deep, hidden LEARNED via FA          (both layers learn)
+// If (3) > (2) at the same size, then it is not the neuron count but the local
+// deep learning that brings performance — the LLM logic in miniature.
 // ===========================================================================
 
 static NetParams phaseG_hidden_params(int px, int H) {
     NetParams np;
     np.n_pre = px; np.n_post = H;
     np.w_inh = 0.0f; np.w_norm = 0.2f * px;
-    np.lif.v_thresh = 1.0f; np.lif.theta_plus = 0.0f;   // spärlich-selektives Feuern
+    np.lif.v_thresh = 1.0f; np.lif.theta_plus = 0.0f;   // sparse-selective firing
     np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.015f; np.stdp.w_max = 1.0f;
     return np;
 }
 static NetParams phaseG_out_params(int n_in, int K) {
     NetParams np;
     np.n_pre = n_in; np.n_post = K;
-    np.w_inh = 0.6f;                                     // WTA-Konkurrenz (Phase-A-Rezept,
-    np.w_norm = 0.2f * n_in;                             // skaleninvariant trotz schwankendem
-    np.lif.v_thresh = 0.15f; np.lif.theta_plus = 0.0f;   // Antrieb; Bootstrap des Feuerns)
+    np.w_inh = 0.6f;                                     // WTA competition (phase-A recipe,
+    np.w_norm = 0.2f * n_in;                             // scale-invariant despite fluctuating
+    np.lif.v_thresh = 0.15f; np.lif.theta_plus = 0.0f;   // drive; bootstrap firing)
     np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.015f; np.stdp.w_max = 1.0f;
     return np;
 }
 
-// Lineare K-Klassen-Ausgabe mit lokaler Delta-Regel (Widrow-Hoff) — das
-// Kletterfaser-/Purkinje-Lehrsignal aus Phase E, auf K Klassen verallgemeinert.
-// Lokal: jede Gewichtsänderung nutzt nur den Eingang x_i und den Klassenfehler e_k.
+// Linear K-class output with a local delta rule (Widrow-Hoff) — the
+// climbing-fiber/Purkinje teaching signal from phase E, generalized to K classes.
+// Local: each weight change uses only the input x_i and the class error e_k.
 struct LinReadout {
     int K, n; std::vector<float> w, b;
     LinReadout(int K_, int n_) : K(K_), n(n_), w((size_t)K_ * n_, 0.0f), b(K_, 0.0f) {}
-    // L2-Normierung des Eingangs -> eine Lernrate ist für jede Eingangsdimension/
-    // -dichte stabil (Widrow-Hoff-Stabilität haengt von der Eingangsenergie ab).
+    // L2 normalization of the input -> a single learning rate is stable for every
+    // input dimension/density (Widrow-Hoff stability depends on the input energy).
     static std::vector<float> norm_in(const std::vector<float>& x) {
         double e = 0; for (float v : x) e += (double)v * v;
         float inv = e > 1e-12 ? (float)(1.0 / std::sqrt(e)) : 0.0f;
@@ -1149,7 +1149,7 @@ struct LinReadout {
         for (int k = 1; k < K; ++k) if (o[k] > o[p]) p = k;
         return p;
     }
-    // Delta-Regel gegen one-hot; liefert den Fehlervektor e_k = ziel_k - net_k (für FA).
+    // delta rule against one-hot; returns the error vector e_k = target_k - net_k (for FA).
     std::vector<float> train(const std::vector<float>& x, int label, float lr) {
         auto xn = norm_in(x);
         auto o = net_raw(xn); std::vector<float> e(K);
@@ -1163,8 +1163,8 @@ struct LinReadout {
     }
 };
 
-// Spikt die Hidden-Schicht auf ein Bild und liefert den Hidden-Raten-Vektor h_j in
-// [0,1]. learn=true akkumuliert dabei die Eligibility (für die FA-Plastizität).
+// Spikes the hidden layer on an image and returns the hidden rate vector h_j in
+// [0,1]. learn=true accumulates the eligibility along the way (for FA plasticity).
 static std::vector<float> hidden_rates(Network& hidden, const std::vector<float>& rates,
                                        int H, int present_steps, int rest_steps,
                                        const std::vector<float>& zero, bool learn) {
@@ -1178,7 +1178,7 @@ static std::vector<float> hidden_rates(Network& hidden, const std::vector<float>
     return h;
 }
 
-// Pixel-Merkmalsvektor (Intensität in [0,1]) — Eingang der flachen Kontrolle.
+// Pixel feature vector (intensity in [0,1]) — input of the shallow control.
 static std::vector<float> pixel_feat(const MnistData& mn, int idx) {
     const int px = mn.rows * mn.cols; std::vector<float> x(px);
     const uint8_t* im = &mn.images[(size_t)idx * px];
@@ -1186,8 +1186,8 @@ static std::vector<float> pixel_feat(const MnistData& mn, int idx) {
     return x;
 }
 
-// Trainiert das tiefe Netz (784->H->K): spikende Hidden-Schicht + linearer Delta-
-// Readout auf den Hidden-Raten. learn_hidden=false friert die Hidden-Schicht ein.
+// Trains the deep network (784->H->K): spiking hidden layer + linear delta
+// readout on the hidden rates. learn_hidden=false freezes the hidden layer.
 static void mnist_train_deep(Network& hidden, LinReadout& read, const std::vector<float>& B,
                              const MnistData& mn, int H, int K, bool learn_hidden,
                              int n_train, int present_steps, int rest_steps,
@@ -1200,22 +1200,22 @@ static void mnist_train_deep(Network& hidden, LinReadout& read, const std::vecto
         hidden.set_rstdp_mode(true, 0.95f, lr_h);
         if (learn_hidden) hidden.clear_eligibility();
         auto h = hidden_rates(hidden, rates, H, present_steps, rest_steps, zero, learn_hidden);
-        auto e = read.train(h, lbl, lr_o);                          // Delta-Readout -> Fehler e_k
+        auto e = read.train(h, lbl, lr_o);                          // delta readout -> error e_k
         if (learn_hidden) {
             std::vector<float> delta(H, 0.0f);
             for (int j = 0; j < H; ++j) {
                 float d = 0.0f;
                 for (int k = 0; k < K; ++k) d += B[(size_t)j * K + k] * e[k];
-                delta[j] = d;                                       // FA: Fehler durch festes B
+                delta[j] = d;                                       // FA: error through fixed B
             }
             hidden.apply_reward_vec(delta);
             hidden.normalize();
         }
-        if ((s + 1) % 1000 == 0) std::printf("    trainiert %d/%d\n", s + 1, n_train);
+        if ((s + 1) % 1000 == 0) std::printf("    trained %d/%d\n", s + 1, n_train);
     }
 }
 
-// Test-Genauigkeit des tiefen Netzes: argmax des Readouts auf den Hidden-Raten.
+// Test accuracy of the deep network: argmax of the readout on the hidden rates.
 static double mnist_eval_deep(Network& hidden, const LinReadout& read, const MnistData& mn,
                               int H, int off, int n_test, int present_steps,
                               int rest_steps, float max_hz) {
@@ -1229,7 +1229,7 @@ static double mnist_eval_deep(Network& hidden, const LinReadout& read, const Mni
     return 100.0 * correct / n_test;
 }
 
-// Flache Kontrolle: linearer Delta-Readout direkt auf den Pixeln (kein Hidden).
+// Shallow control: linear delta readout directly on the pixels (no hidden).
 static double mnist_shallow(const MnistData& mn, int K, int n_train, int n_test,
                             int off, float lr) {
     const int px = mn.rows * mn.cols;
@@ -1241,8 +1241,8 @@ static double mnist_shallow(const MnistData& mn, int K, int n_train, int n_test,
     return 100.0 * correct / n_test;
 }
 
-// Probe: Feuerdichte von Hidden und Output (untrainiert) für ein paar Bilder.
-// Ziel: Hidden SPÄRLICH/selektiv, Output GRADUELL (nicht alle 10 gesättigt).
+// Probe: firing density of hidden and output (untrained) for a few images.
+// Goal: hidden SPARSE/selective, output GRADUAL (not all 10 saturated).
 static int run_phaseG_probe() {
     MnistData mn = load_mnist("data/train-images-idx3-ubyte",
                               "data/train-labels-idx1-ubyte");
@@ -1266,8 +1266,8 @@ static int run_phaseG_probe() {
                 out.step_with_pre_spikes(hidden.post_spikes(), false);
                 auto os = out.post_spikes(); for (int k = 0; k < K; ++k) oc[k] += os[k];
             }
-            std::printf("  Bild %d (label %d): hidden=%.1f Spikes/Schritt (%.0f%% aktiv) | "
-                        "out/Klasse=", s, (int)mn.labels[s],
+            std::printf("  Image %d (label %d): hidden=%.1f spikes/step (%.0f%% active) | "
+                        "out/class=", s, (int)mn.labels[s],
                         (double)htot/present_steps, 100.0*htot/present_steps/H);
             for (int k = 0; k < K; ++k) std::printf(" %ld", oc[k]);
             std::printf("\n");
@@ -1285,15 +1285,15 @@ static int run_phaseG() {
     const float max_hz = 80.0f, lr_h0 = 0.15f, lr_o = 0.15f;
     std::vector<float> B = make_feedback(H, K);
 
-    std::printf("=== Phase G: Echtes lokales Tiefenlernen auf MNIST (Feedback Alignment) ===\n");
-    std::printf("784 -> H=%d -> 10 (spikende Hidden, lokaler Delta-Readout). "
-                "Train=%d, Test=%d (Zufall=10%%).\n\n", H, n_train, n_test);
+    std::printf("=== Phase G: True local deep learning on MNIST (Feedback Alignment) ===\n");
+    std::printf("784 -> H=%d -> 10 (spiking hidden, local delta readout). "
+                "Train=%d, Test=%d (random=10%%).\n\n", H, n_train, n_test);
 
-    std::printf("(1) flach (linearer Readout auf Pixeln) ...\n");
+    std::printf("(1) shallow (linear readout on pixels) ...\n");
     double acc_shallow = mnist_shallow(mn, K, n_train, n_test, off, lr_o);
-    std::printf("    Test-Genauigkeit = %.1f%%\n", acc_shallow);
+    std::printf("    test accuracy = %.1f%%\n", acc_shallow);
 
-    std::printf("(2) tief, Hidden EINGEFROREN-zufaellig ...\n");
+    std::printf("(2) deep, hidden FROZEN-random ...\n");
     double acc_frozen;
     {
         Network hidden(phaseG_hidden_params(px, H));
@@ -1304,9 +1304,9 @@ static int run_phaseG() {
         acc_frozen = mnist_eval_deep(hidden, read, mn, H, off, n_test, present_steps,
                                      rest_steps, max_hz);
     }
-    std::printf("    Test-Genauigkeit = %.1f%%\n", acc_frozen);
+    std::printf("    test accuracy = %.1f%%\n", acc_frozen);
 
-    std::printf("(3) tief, Hidden GELERNT via FA ...\n");
+    std::printf("(3) deep, hidden LEARNED via FA ...\n");
     double acc_learned;
     {
         Network hidden(phaseG_hidden_params(px, H));
@@ -1317,36 +1317,36 @@ static int run_phaseG() {
         acc_learned = mnist_eval_deep(hidden, read, mn, H, off, n_test, present_steps,
                                       rest_steps, max_hz);
     }
-    std::printf("    Test-Genauigkeit = %.1f%%\n", acc_learned);
+    std::printf("    test accuracy = %.1f%%\n", acc_learned);
 
-    std::printf("\nflach(Pixel)=%.1f%%  tief-eingefroren=%.1f%%  tief-GELERNT=%.1f%%\n",
+    std::printf("\nshallow(pixels)=%.1f%%  deep-frozen=%.1f%%  deep-LEARNED=%.1f%%\n",
                 acc_shallow, acc_frozen, acc_learned);
-    std::printf("    (Zufall=10%%; Tiefe-gelernt / Tiefe-eingefroren = %.1fx)\n",
+    std::printf("    (random=10%%; depth-learned / depth-frozen = %.1fx)\n",
                 acc_frozen > 0.1 ? acc_learned / acc_frozen : 0.0);
-    bool win = acc_learned > acc_frozen + 8.0;   // klarer Abstand bei GLEICHER Groesse
+    bool win = acc_learned > acc_frozen + 8.0;   // clear gap at the SAME size
     std::printf("%s\n", win
-        ? ">>> ECHTES LOKALES TIEFENLERNEN IM MASSSTAB: bei gleicher Groesse (H=200)\n"
-          "    schlaegt die GELERNTE Tiefe die eingefrorene Zufallstiefe deutlich. Nicht\n"
-          "    die Neuronenzahl, sondern das lokale Lernen der versteckten Schicht\n"
-          "    (Feedback Alignment, kein Backprop) bringt die Leistung. (tief<flach ist\n"
-          "    erwartbar: Spike-Ratencode roher Pixel verliert Info auf linearer Aufgabe;\n"
-          "    der Tiefenvorteil zeigt sich am nichtlinearen XOR, Phase F.)"
-        : ">>> (kein klarer Vorsprung gelernt-vs-eingefroren — Hyperparameter justieren)");
+        ? ">>> TRUE LOCAL DEEP LEARNING AT SCALE: at the same size (H=200)\n"
+          "    the LEARNED depth clearly beats the frozen random depth. Not\n"
+          "    the neuron count but the local learning of the hidden layer\n"
+          "    (Feedback Alignment, no backprop) brings the performance. (deep<shallow is\n"
+          "    expected: spike rate code of raw pixels loses info on a linear task;\n"
+          "    the depth advantage shows on the nonlinear XOR, phase F.)"
+        : ">>> (no clear lead learned-vs-frozen — tune the hyperparameters)");
     return win ? 0 : 2;
 }
 
 // ===========================================================================
-// Phase I: Kontinuierliches Lernen ohne katastrophales Vergessen — das Hirn
-// ERWEITERT SEIN WISSEN. Muster werden NACHEINANDER eingeführt (altes wird nicht
-// mehr gezeigt); gemessen wird, wie viele der bisher gesehenen es noch
-// unterscheidet. Die Homöostase (adaptive Schwelle: wer feuert, wird müde)
-// rekrutiert für jedes NEUE Muster freie Neuronen, statt belegte zu überschreiben
-// -> das Wissen wächst. Kontrast: ohne Homöostase überschreiben neue Muster die
-// alten -> katastrophales Vergessen. Überlappende Zufallsmuster (gleiche Eingänge)
-// erzwingen die Konkurrenz, an der sich das zeigt.
+// Phase I: Continual learning without catastrophic forgetting — the brain
+// EXPANDS ITS KNOWLEDGE. Patterns are introduced ONE AFTER ANOTHER (old ones are
+// no longer shown); we measure how many of the previously seen ones it still
+// distinguishes. Homeostasis (adaptive threshold: whoever fires gets tired)
+// recruits free neurons for each NEW pattern instead of overwriting occupied ones
+// -> the knowledge grows. Contrast: without homeostasis new patterns overwrite the
+// old ones -> catastrophic forgetting. Overlapping random patterns (same inputs)
+// force the competition that reveals this.
 // ===========================================================================
 
-// Überlappendes Zufallsmuster p als Eingaberaten (gleiche N Eingänge, ~density aktiv).
+// Overlapping random pattern p as input rates (same N inputs, ~density active).
 static std::vector<float> rand_pattern_rates(int N, int p, float on_hz, float density) {
     std::vector<float> r(N, 0.0f);
     unsigned long long s = 0x123456789ull + (unsigned long long)p * 0x9E3779B97F4A7C15ull;
@@ -1358,9 +1358,9 @@ static std::vector<float> rand_pattern_rates(int N, int p, float on_hz, float de
     return r;
 }
 
-// Coverage über die ersten n_known Muster: wie viele bevorzugt mind. ein Neuron?
-// Reiner Gewichts-Readout: theta sichern + nullen, danach wiederherstellen, damit
-// die Messung den Schutz-Zustand des Hirns nicht verändert.
+// Coverage over the first n_known patterns: how many are preferred by at least one neuron?
+// Pure weight readout: save + zero theta, then restore, so the measurement does
+// not change the protective state of the brain.
 static int brain_coverage(Network& net, int N, int n_known, int M,
                           int analysis_steps, float on_hz, float density, float& mean_sel) {
     auto theta_snapshot = net.get_theta();
@@ -1387,19 +1387,19 @@ static int brain_coverage(Network& net, int N, int n_known, int M,
 static NetParams brain_params(int N, int M, float theta_plus) {
     NetParams np;
     np.n_pre = N; np.n_post = M;
-    np.w_inh = 0.5f;                                   // WTA: wenige Gewinner je Muster
+    np.w_inh = 0.5f;                                   // WTA: few winners per pattern
     np.w_norm = 0.2f * N;
-    np.lif.v_thresh = 0.15f;                           // Bootstrap des Feuerns
-    np.lif.theta_plus = theta_plus;                    // Homöostase = Rekrutierung
-    np.lif.tau_theta = 1500.0f;                        // klingt ab: nur DAUERHAFT feuernde
-                                                       // (belegte) Neuronen bleiben müde,
-                                                       // transiente erholen sich -> freie Reserve
+    np.lif.v_thresh = 0.15f;                           // bootstrap firing
+    np.lif.theta_plus = theta_plus;                    // homeostasis = recruitment
+    np.lif.tau_theta = 1500.0f;                        // decays: only PERMANENTLY firing
+                                                       // (occupied) neurons stay tired,
+                                                       // transient ones recover -> free reserve
     np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.015f; np.stdp.w_max = 1.0f;
     return np;
 }
 
-// Ein kontinuierlicher Lauf: Muster 0..K-1 NACHEINANDER einführen (nur das neue
-// zeigen), nach jedem die Coverage über alle bisher gesehenen messen.
+// One continual run: introduce patterns 0..K-1 ONE AFTER ANOTHER (show only the
+// new one), and after each measure the coverage over all previously seen ones.
 static std::vector<int> brain_continual(float theta_plus, int N, int M, int K,
         int present_steps, int reps_per_pattern, float on_hz, float density,
         std::vector<float>& sel_curve) {
@@ -1426,28 +1426,28 @@ static std::vector<int> brain_continual(float theta_plus, int N, int M, int K,
 }
 
 static int run_phaseI() {
-    const int N = 64, M = 50, K = 14;   // Kapazitaetsdruck: viele Muster, knappe Neuronen
+    const int N = 64, M = 50, K = 14;   // capacity pressure: many patterns, scarce neurons
     const int present_steps = 40, reps = 25; const float on_hz = 150.0f, density = 0.35f;
 
-    std::printf("=== Phase I: Kontinuierliches Lernen — das Hirn erweitert sein Wissen ===\n");
-    std::printf("%d ueberlappende Muster NACHEINANDER (altes nie reshown), M=%d Neuronen.\n", K, M);
-    std::printf("Gemessen: wie viele der bisher gesehenen Muster bleiben unterscheidbar.\n\n");
+    std::printf("=== Phase I: Continual learning — the brain expands its knowledge ===\n");
+    std::printf("%d overlapping patterns ONE AFTER ANOTHER (old never reshown), M=%d neurons.\n", K, M);
+    std::printf("Measured: how many of the previously seen patterns stay distinguishable.\n\n");
 
     std::vector<float> sel_h, sel_n;
     auto cov_h = brain_continual(/*theta_plus=*/0.05f, N, M, K, present_steps, reps, on_hz, density, sel_h);
     auto cov_n = brain_continual(/*theta_plus=*/0.0f,  N, M, K, present_steps, reps, on_hz, density, sel_n);
 
-    std::printf("gesehen (Optimum):  ");
+    std::printf("seen (optimum):     ");
     for (int p = 0; p < K; ++p) std::printf(" %2d", p + 1);
     std::printf("\n");
-    std::printf("MIT Homoeostase:    ");
+    std::printf("WITH homeostasis:   ");
     for (int p = 0; p < K; ++p) std::printf(" %2d", cov_h[p]);
-    std::printf("   <- Wissen waechst\n");
-    std::printf("OHNE (Kontrolle):   ");
+    std::printf("   <- knowledge grows\n");
+    std::printf("WITHOUT (control):  ");
     for (int p = 0; p < K; ++p) std::printf(" %2d", cov_n[p]);
-    std::printf("   <- Vergessen\n\n");
+    std::printf("   <- forgetting\n\n");
 
-    // Mittelwert der letzten 4 Schritte (robuster gegen Einzelschritt-Rauschen).
+    // mean of the last 4 steps (more robust against single-step noise).
     auto tail_avg = [](const std::vector<int>& v) {
         int n = (int)v.size(), m = n < 4 ? n : 4, s = 0;
         for (int i = n - m; i < n; ++i) s += v[i];
@@ -1455,32 +1455,32 @@ static int run_phaseI() {
     };
     int final_h = cov_h.back(), final_n = cov_n.back();
     double avg_h = tail_avg(cov_h), avg_n = tail_avg(cov_n);
-    std::printf("Endstand (Mittel letzte 4): MIT=%.1f/%d  OHNE=%.1f/%d\n\n", avg_h, K, avg_n, K);
+    std::printf("Final state (mean last 4): WITH=%.1f/%d  WITHOUT=%.1f/%d\n\n", avg_h, K, avg_n, K);
     bool win = (avg_h >= avg_n + 3.0) && (final_h >= K / 2);
     if (win)
         std::printf(
-            ">>> SELBSTLERNENDES HIRN: es erweitert sein Wissen KONTINUIERLICH — von %d\n"
-            "    nacheinander gelernten Mustern haelt es ~%.0f/%d, weil die Homoeostase fuer\n"
-            "    jedes NEUE Muster freie Neuronen REKRUTIERT statt altes zu ueberschreiben.\n"
-            "    Ohne diesen Mechanismus bleiben nur ~%.0f/%d (katastrophales Vergessen).\n",
+            ">>> SELF-LEARNING BRAIN: it expands its knowledge CONTINUALLY — of %d\n"
+            "    patterns learned one after another it keeps ~%.0f/%d, because homeostasis\n"
+            "    RECRUITS free neurons for each NEW pattern instead of overwriting old ones.\n"
+            "    Without this mechanism only ~%.0f/%d remain (catastrophic forgetting).\n",
             K, avg_h, K, avg_n, K);
     else
-        std::printf(">>> (Rekrutierung noch nicht sauber — mit=%d/%d ohne=%d/%d, Tuning offen)\n",
+        std::printf(">>> (recruitment not clean yet — with=%d/%d without=%d/%d, tuning open)\n",
                     final_h, K, final_n, K);
     return win ? 0 : 2;
 }
 
 // ===========================================================================
-// Phase J: Das VERKÖRPERTE Hirn — ein Tierchen lebt in einer 2D-Welt und lernt
-// kontinuierlich aus den Folgen seiner eigenen Handlungen. EIN durchgehendes
-// Leben (kein Episoden-Reset): wahrnehmen -> handeln -> Belohnung -> anpassen,
-// rein lokal (R-STDP, Eligibility-Traces + Dopamin). Es synthetisiert die
-// einzelnen Fähigkeiten zu einem lebenden Loop:
-//   Sinnesareal (egozentrische Ortszellen: wo ist das Futter relativ zu mir?)
-//   -> Motorareal (4 Aktionen, Winner-take-all)
-//   -> Belohnung beim Naeherkommen/Fressen -> reward-modulierte Plastizitaet.
-// Beweis, dass es von SELBST lernt: die Futterrate steigt ueber die Lebenszeit
-// von zufaellig auf zielgerichtet; am Ende loest es ~alle Start/Futter-Lagen.
+// Phase J: The EMBODIED brain — a little animal lives in a 2D world and learns
+// continually from the consequences of its own actions. ONE continuous
+// life (no episode reset): perceive -> act -> reward -> adapt,
+// purely local (R-STDP, eligibility traces + dopamine). It synthesizes the
+// individual abilities into a living loop:
+//   sensory area (egocentric place cells: where is the food relative to me?)
+//   -> motor area (4 actions, winner-take-all)
+//   -> reward on getting closer/eating -> reward-modulated plasticity.
+// Proof that it learns BY ITSELF: the food rate rises over the lifetime
+// from random to goal-directed; in the end it solves ~all start/food layouts.
 // ===========================================================================
 
 struct World { int W, H, px, py, fx, fy; };
@@ -1497,8 +1497,8 @@ static void j_move(World& w, int a) {            // 0=N,1=O,2=S,3=W
     else if (a == 2 && w.py < w.H-1) ++w.py;
     else if (a == 3 && w.px > 0)     --w.px;
 }
-// Egozentrische Wahrnehmung: relative Futterrichtung (dx,dy) als Ortszell-Raten.
-// Aktive Zelle + Nachbarn (Verschmierung -> Generalisierung). Translationsinvariant.
+// Egocentric perception: relative food direction (dx,dy) as place-cell rates.
+// Active cell + neighbors (smearing -> generalization). Translation-invariant.
 static std::vector<float> j_sense(const World& w, int nx, int ny, float on_hz) {
     std::vector<float> r(nx + ny, 0.0f);
     int dx = (w.fx - w.px) + (w.W - 1);          // -> [0, 2W-2]
@@ -1509,7 +1509,7 @@ static std::vector<float> j_sense(const World& w, int nx, int ny, float on_hz) {
     }
     return r;
 }
-// Ein Wahrnehmungs-Handlungs-Schritt: liefert die gewaehlte Aktion (greedy/WTA).
+// One perception-action step: returns the chosen action (greedy/WTA).
 static int j_act(Network& brain, const std::vector<float>& obs, int A, int present_steps,
                  bool learn) {
     if (learn) brain.clear_eligibility();
@@ -1523,10 +1523,10 @@ static int j_act(Network& brain, const std::vector<float>& obs, int A, int prese
     return action;
 }
 
-// Lebt n_steps in der Welt und zaehlt Mahlzeiten. learn=true -> R-STDP mit
-// Reward-Shaping (naeher = +1). Futter "verdirbt" nach food_timeout Schritten ohne
-// Erfolg und taucht neu auf -> das Tierchen kann nicht dauerhaft in einer Lage
-// gefangen bleiben (sonst verzerrt eine seltene Politik-Falle die Futterrate).
+// Lives n_steps in the world and counts meals. learn=true -> R-STDP with
+// reward shaping (closer = +1). Food "spoils" after food_timeout steps without
+// success and reappears -> the little animal cannot stay permanently trapped in
+// one layout (otherwise a rare policy trap would skew the food rate).
 static long j_forage(Network& brain, World& w, unsigned long long& rng, int nx, int ny,
                      int A, int present_steps, float on_hz, int n_steps, bool learn,
                      int food_timeout, float lr, const std::vector<float>& zero) {
@@ -1559,7 +1559,7 @@ static int run_phaseJ() {
 
     NetParams np;
     np.n_pre = N; np.n_post = A;
-    np.w_inh = 0.6f; np.w_norm = 0.2f * N;            // WTA-Motorik (wie Phase A)
+    np.w_inh = 0.6f; np.w_norm = 0.2f * N;            // WTA motor control (like phase A)
     np.lif.v_thresh = 0.15f; np.lif.theta_plus = 0.0f;
     np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.015f; np.stdp.w_max = 1.0f;
     Network brain(np);
@@ -1569,19 +1569,19 @@ static int run_phaseJ() {
     const int food_timeout = 3*(W+H);
     unsigned long long rng = 0xBEEF1234ull;
 
-    std::printf("=== Phase J: das verkoerperte Hirn — ein Tierchen lernt zu LEBEN ===\n");
-    std::printf("Welt %dx%d, 4 Aktionen, EIN durchgehendes Leben (%d Schritte), rein lokal (R-STDP).\n\n",
+    std::printf("=== Phase J: the embodied brain — a little animal learns to LIVE ===\n");
+    std::printf("World %dx%d, 4 actions, ONE continuous life (%d steps), purely local (R-STDP).\n\n",
                 W, H, lifetime);
 
-    // Zufalls-Baseline: ungelerntes Hirn (Anfangsgewichte), kein Lernen.
+    // random baseline: unlearned brain (initial weights), no learning.
     World wb{W,H, j_rng(rng,W), j_rng(rng,H), j_rng(rng,W), j_rng(rng,H)};
     while (wb.fx==wb.px && wb.fy==wb.py) { wb.fx=j_rng(rng,W); wb.fy=j_rng(rng,H); }
     long baseline = j_forage(brain, wb, rng, nx, ny, A, present_steps, on_hz, window,
                              /*learn=*/false, food_timeout, 0.0f, zero);
-    std::printf("Zufalls-Baseline (ungelernt):  %ld Futter pro %d Schritte\n\n", baseline, window);
+    std::printf("Random baseline (unlearned):  %ld food per %d steps\n\n", baseline, window);
 
-    // Leben: lernt kontinuierlich aus eigener Erfahrung, Futterrate je Lebensphase.
-    std::printf("Lebensphase (Schritt)   Futter pro %d Schritte   (steigt = lernt zu jagen)\n", window);
+    // life: learns continually from its own experience, food rate per life phase.
+    std::printf("Life phase (step)   Food per %d steps   (rises = learns to hunt)\n", window);
     World w{W,H, j_rng(rng,W), j_rng(rng,H), j_rng(rng,W), j_rng(rng,H)};
     while (w.fx==w.px && w.fy==w.py) { w.fx=j_rng(rng,W); w.fy=j_rng(rng,H); }
     std::vector<long> rate_curve;
@@ -1592,7 +1592,7 @@ static int run_phaseJ() {
         std::printf("  %6d                %ld\n", (wi+1)*window, m);
     }
 
-    // Beweis der Generalisierung: greedy (kein Lernen) ueber ALLE Start/Futter-Lagen.
+    // proof of generalization: greedy (no learning) over ALL start/food layouts.
     int solved = 0, total = 0, maxsteps = 2*(W+H);
     for (int sx = 0; sx < W; ++sx) for (int sy = 0; sy < H; ++sy)
     for (int fx = 0; fx < W; ++fx) for (int fy = 0; fy < H; ++fy) {
@@ -1606,43 +1606,43 @@ static int run_phaseJ() {
         ++total; if (reached) ++solved;
     }
 
-    // Endwert robust: Mittel der letzten 3 Lebensphasen.
+    // robust final value: mean of the last 3 life phases.
     double late = 0; { int n=(int)rate_curve.size(), m=n<3?n:3; long s=0;
         for (int i=n-m;i<n;++i) s+=rate_curve[i]; late = m? (double)s/m : 0; }
-    std::printf("\nFutterrate: Zufall %ld -> gelernt %.0f pro %d Schritte (Faktor %.1fx)\n",
+    std::printf("\nFood rate: random %ld -> learned %.0f per %d steps (factor %.1fx)\n",
                 baseline, late, window, baseline>0 ? late/baseline : 0.0);
-    std::printf("Generalisierung (greedy, alle Lagen): %d/%d geloest (%.1f%%)\n",
+    std::printf("Generalization (greedy, all layouts): %d/%d solved (%.1f%%)\n",
                 solved, total, 100.0*solved/total);
     bool win = (late >= baseline*1.5 + 1) && (solved >= total*9/10);
     if (win)
         std::printf(
-            ">>> VERKOERPERTES HIRN: das Tierchen hat in EINEM durchgehenden Leben aus eigener\n"
-            "    Erfahrung gelernt zu jagen — die Futterrate stieg vom Zufall (%ld) auf %.0f, und\n"
-            "    greedy loest es %.0f%% aller Lagen. Wahrnehmen + Handeln + Lernen in einem\n"
-            "    lebenden, rein lokalen Loop (R-STDP, kein Backprop, kein Reset).\n",
+            ">>> EMBODIED BRAIN: the little animal learned to hunt in ONE continuous life from its\n"
+            "    own experience — the food rate rose from random (%ld) to %.0f, and\n"
+            "    greedy it solves %.0f%% of all layouts. Perceive + act + learn in one\n"
+            "    living, purely local loop (R-STDP, no backprop, no reset).\n",
             baseline, late, 100.0*solved/total);
     else
-        std::printf(">>> (noch kein klares Lernen ueber die Lebenszeit — Tuning offen)\n");
+        std::printf(">>> (no clear learning over the lifetime yet — tuning open)\n");
     return win ? 0 : 2;
 }
 
 // ===========================================================================
-// Stufe 1 — SEHEN (entwirrt): das Wesen lernt zwei getrennte raeumliche Kanaele.
-// Statt EINER konjunktiven Sehkarte (auf der eine einzelne Motorschicht nicht
-// handeln kann) organisieren sich ZWEI 1D-Achsenareale selbst: ein x-Areal ueber
-// die Spalten der Netzhaut (Futter links/rechts), ein y-Areal ueber die Zeilen
-// (oben/unten). Jedes lernt per STDP eine eigene Ortszell-Karte. Der entwirrte
-// Code [x-Zellen | y-Zellen] ist fuer den R-STDP-Motor leicht steuerbar — wie die
-// 98% in Phase J, nur dass die Wahrnehmung diesmal GELERNT ist. Biologisch
-// plausibel: getrennte raeumliche Kanaele. Alles lokal, kein Backprop.
+// Stage 1 — VISION (disentangled): the being learns two separate spatial channels.
+// Instead of ONE conjunctive sight map (on which a single motor layer cannot
+// act), TWO 1D axis areas self-organize: an x-area over the columns of the
+// retina (food left/right), a y-area over the rows (up/down). Each learns its own
+// place-cell map by STDP. The disentangled code [x-cells | y-cells] is easily
+// steerable for the R-STDP motor — like the 98% in phase J, only that this time
+// perception is LEARNED. Biologically plausible: separate spatial channels.
+// All local, no backprop.
 // ===========================================================================
 
-// Marginale der Netzhaut als 1D-Achseneingang (breiter Bump bei d), den sich das
-// Achsenareal zu scharfen Ortszellen selbst-organisiert.
+// Marginals of the retina as a 1D axis input (broad bump at d), which the
+// axis area self-organizes into sharp place cells.
 static std::vector<float> axis_marginal(int d, int Dm1, int len, float on_hz) {
     std::vector<float> r(len, 0.0f);
     int c = d + Dm1;
-    static const float prof[3] = {1.0f, 0.7f, 0.4f};     // breiterer Bump (±2) -> mehr Antrieb
+    static const float prof[3] = {1.0f, 0.7f, 0.4f};     // broader bump (+-2) -> more drive
     for (int o = -2; o <= 2; ++o) { int i = c + o; if (i>=0 && i<len) r[i] = on_hz*prof[o<0?-o:o]; }
     return r;
 }
@@ -1653,18 +1653,18 @@ static std::vector<unsigned char> cat_spikes(const std::vector<unsigned char>& a
 static NetParams axis_sensory_params(int len, int M) {
     NetParams np;
     np.n_pre = len; np.n_post = M;
-    np.w_inh = 0.3f; np.w_norm = 0.6f * len;             // kraeftiger Antrieb (sparse 1D-Eingang)
-    np.lif.v_thresh = 0.15f; np.lif.theta_plus = 0.0f;   // keine Ermuedung -> verlaesslich im Betrieb
+    np.w_inh = 0.3f; np.w_norm = 0.6f * len;             // strong drive (sparse 1D input)
+    np.lif.v_thresh = 0.15f; np.lif.theta_plus = 0.0f;   // no fatigue -> reliable in operation
     np.stdp.a_plus = 0.012f; np.stdp.a_minus = 0.009f; np.stdp.w_max = 1.0f;
     return np;
 }
-// Vor jedem Auslesen theta beider Achsen nullen -> frischer, verlaesslicher Gewinner (kein
-// Rest-Fatigue aus dem vorigen Schritt). Die Habituation wirkt nur beim Lernen (Kacheln).
+// Before each readout zero theta of both axes -> a fresh, reliable winner (no
+// residual fatigue from the previous step). Habituation only acts during learning (tiling).
 static void axis_reset(Network& sx, Network& sy, int Mx, int My) {
     sx.set_theta(std::vector<float>(Mx,0.0f)); sy.set_theta(std::vector<float>(My,0.0f));
 }
 
-// Kritische Periode: beide Achsenareale organisieren sich (zufaellige Exploration).
+// Critical period: both axis areas organize themselves (random exploration).
 static void pretrain_2axis(Network& sx, Network& sy, World& w, unsigned long long& rng,
         int RW, int RH, int A, int present_steps, float on_hz, int n_steps, int food_timeout,
         const std::vector<float>& zx, const std::vector<float>& zy) {
@@ -1682,10 +1682,10 @@ static void pretrain_2axis(Network& sx, Network& sy, World& w, unsigned long lon
     }
 }
 
-// Lebt n_steps mit entwirrter Sicht: zwei Achsenareale (eingefroren) -> Motor (R-STDP).
-// spawn_r > 0: Futter erscheint nur im Umkreis r (Curriculum — erst nah, dann weiter).
-// Noetig in grossen Welten: jede relative Futterposition ist eine eigene Eingangszeile,
-// ferne Offsets wuerden bei rein zufaelligem Spawn kaum je erlebt und blieben untrainiert.
+// Lives n_steps with disentangled sight: two axis areas (frozen) -> motor (R-STDP).
+// spawn_r > 0: food appears only within radius r (curriculum — first near, then farther).
+// Needed in large worlds: every relative food position is its own input row,
+// distant offsets would hardly ever be experienced under purely random spawn and stay untrained.
 static long forage_2axis(Network& sx, Network& sy, Network& motor, World& w,
         unsigned long long& rng, int RW, int RH, int A, int present_steps, float on_hz,
         int n_steps, bool learn, int food_timeout, float lr_m,
@@ -1743,23 +1743,23 @@ static int run_phaseK() {
     Network motor(mp);
     motor.set_weights(init_weights(A, Mx+My, 0.15f, 0.1f)); motor.normalize();
 
-    std::printf("=== Phase K: SEHEN entwirrt — zwei gelernte Achsenkarten (Stufe 1) ===\n");
-    std::printf("Netzhaut -> x-Areal(%d) + y-Areal(%d), je STDP-Ortszellen -> Motor(R-STDP).\n\n", Mx, My);
+    std::printf("=== Phase K: VISION disentangled — two learned axis maps (stage 1) ===\n");
+    std::printf("Retina -> x-area(%d) + y-area(%d), each STDP place cells -> motor(R-STDP).\n\n", Mx, My);
 
     unsigned long long rng = 0x5EE1ull;
     World w{W,H, j_rng(rng,W),j_rng(rng,H), j_rng(rng,W),j_rng(rng,H)};
     while (w.fx==w.px&&w.fy==w.py){ w.fx=j_rng(rng,W); w.fy=j_rng(rng,H);}
 
-    // Zufalls-Baseline (ungelerntes Hirn)
+    // random baseline (unlearned brain)
     long baseline = forage_2axis(sx, sy, motor, w, rng, RW, RH, A, present_steps, on_hz,
                                  window, false, food_timeout, 0.0f, zx, zy);
-    std::printf("Zufalls-Baseline (ungelernt):  %ld Futter/%d\n\n", baseline, window);
+    std::printf("Random baseline (unlearned):  %ld food/%d\n\n", baseline, window);
 
-    // Kritische Periode: erst entwickelt sich das Sehen (beide Achsen).
+    // critical period: vision develops first (both axes).
     pretrain_2axis(sx, sy, w, rng, RW, RH, A, present_steps, on_hz, pretrain, food_timeout, zx, zy);
 
-    // Leben: Motor lernt auf der entwirrten, gelernten Sicht.
-    std::printf("Lebensphase   Futter/%d   (steigt = jagt auf gelernter Sicht)\n", window);
+    // life: the motor learns on the disentangled, learned sight.
+    std::printf("Life phase   Food/%d   (rises = hunts on learned sight)\n", window);
     std::vector<long> curve;
     for (int wi = 0; wi < lifetime/window; ++wi) {
         long m = forage_2axis(sx, sy, motor, w, rng, RW, RH, A, present_steps, on_hz,
@@ -1767,7 +1767,7 @@ static int run_phaseK() {
         curve.push_back(m); std::printf("  %6d       %ld\n", (wi+1)*window, m);
     }
 
-    // Generalisierung: 300 gesampelte (Start,Futter)-Lagen, greedy.
+    // generalization: 300 sampled (start,food) layouts, greedy.
     int solved=0, total=0, maxsteps=2*(W+H); unsigned long long gr=0x6EE7ull;
     for (int it=0; it<300; ++it) {
         int sxp=j_rng(gr,W), syp=j_rng(gr,H), fx=j_rng(gr,W), fy=j_rng(gr,H);
@@ -1787,43 +1787,43 @@ static int run_phaseK() {
 
     double late=0; { int n=(int)curve.size(),m=n<3?n:3; long s=0; for(int i=n-m;i<n;++i) s+=curve[i]; late=m?(double)s/m:0; }
     double gen=100.0*solved/total;
-    std::printf("\nFutterrate: Zufall %ld -> gelernt %.0f /%d.  Generalisierung: %d/%d (%.1f%%)\n",
+    std::printf("\nFood rate: random %ld -> learned %.0f /%d.  Generalization: %d/%d (%.1f%%)\n",
                 baseline, late, window, solved, total, gen);
     bool win = (gen >= 75.0) && (late >= baseline*2 + 1);
     if (win)
         std::printf(
-            ">>> DAS WESEN SIEHT UND HANDELT: zwei Achsenareale haben sich per STDP zu\n"
-            "    Ortszell-Karten selbst-organisiert, und der Motor jagt auf dieser ENTWIRRTEN,\n"
-            "    selbst-gelernten Sicht — Futterrate Zufall %ld -> %.0f, greedy %.0f%% aller Lagen.\n"
-            "    Wahrnehmung UND Steuerung gelernt, beides rein lokal, kein Backprop.\n",
+            ">>> THE BEING SEES AND ACTS: two axis areas self-organized via STDP into\n"
+            "    place-cell maps, and the motor hunts on this DISENTANGLED,\n"
+            "    self-learned sight — food rate random %ld -> %.0f, greedy %.0f%% of all layouts.\n"
+            "    Perception AND control learned, both purely local, no backprop.\n",
             baseline, late, gen);
     else
-        std::printf(">>> (Handeln auf Sicht noch nicht robust — Rate %ld->%.0f, greedy %.0f%%)\n",
+        std::printf(">>> (acting on sight not robust yet — rate %ld->%.0f, greedy %.0f%%)\n",
                     baseline, late, gen);
     return win ? 0 : 2;
 }
 
 // ===========================================================================
-// Stufe 0 — Geburt & Gedaechtnis: das Wesen lebt DURCHGEHEND, ueber Container-
-// Neustarts hinweg. Der ganze Hirnzustand wird auf Platte gesichert/geladen; jeder
-// Aufruf von `--live` ist eine Lebensphase (erwachen -> leben & lernen -> schlafen).
-// Aus den bisherigen Einzel-Phasen wird EIN Wesen mit durchgehender Biografie.
+// Stage 0 — birth & memory: the being lives CONTINUOUSLY, across container
+// restarts. The whole brain state is saved/loaded to disk; every
+// call to `--live` is one life phase (awaken -> live & learn -> sleep).
+// The previous individual phases become ONE being with a continuous biography.
 // ===========================================================================
 
-// Das Wesen hat einen Namen und EINE Weltgroesse — geteilt von --live und --watch, denn die
-// Retina (RW=2W-1) haengt an der Weltgroesse: dasselbe Hirn muss in beiden Modi leben.
-// Welt 12x10 (~2.4x groesser als das urspruengliche 7x7) ist die groesste verifiziert JAGENDE
-// Welt: das PERZEPT skaliert problemlos weiter (Richtung bei 21x21 zu 0.95 dekodierbar), aber der
-// lokale R-STDP-Motor (REINFORCE) erreicht jenseits ~12x10 keine Jagd-Kompetenz — offene
-// Forschungs-Wand (s. ROADMAP "Motor-Skalierung"). DESHALB bleiben die Ortszellen bei 32: MEHR
-// Ortszellen vergroessern die Motor-Eingabe (Mx+My) und verschlechtern das REINFORCE-Lernen
-// messbar. Mehr Neuronen wandern daher dorthin, wo sie den Motor NICHT belasten: Symbole 6->8,
-// Gefahren 1->3 (jede einzeln durch Schmerz gelernt).
+// The being has a name and ONE world size — shared by --live and --watch, because the
+// retina (RW=2W-1) depends on the world size: the same brain must live in both modes.
+// World 12x10 (~2.4x larger than the original 7x7) is the largest verified HUNTING
+// world: the PERCEPT scales on without trouble (direction decodable to 0.95 at 21x21), but the
+// local R-STDP motor (REINFORCE) reaches no hunting competence beyond ~12x10 — an open
+// research wall (see ROADMAP "motor scaling"). THAT is why the place cells stay at 32: MORE
+// place cells enlarge the motor input (Mx+My) and measurably degrade REINFORCE
+// learning. More neurons therefore go where they do NOT burden the motor: symbols 6->8,
+// hazards 1->3 (each learned individually through pain).
 static const char* BEING_NAME = "Axo";
-static const int LIFE_W = 12, LIFE_H = 10;   // die Welt
-static const int LIFE_M = 32;                // Ortszellen je Seh-Achse (verifiziert jagend)
-static const int LIFE_SOBJ = 8;              // Symbol-Neuronen fuer Objekttypen
-static const int LIFE_NHAZ = 3;              // Gefahrenzellen — jede einzeln durch Schmerz lernen
+static const int LIFE_W = 12, LIFE_H = 10;   // the world
+static const int LIFE_M = 32;                // place cells per vision axis (verified hunting)
+static const int LIFE_SOBJ = 8;              // symbol neurons for object types
+static const int LIFE_NHAZ = 3;              // hazard cells — each learned individually through pain
 static void life_hazards(int W, int H, int* hx, int* hy) {
     hx[0]=W-2; hy[0]=1;  hx[1]=2; hy[1]=H-2;  hx[2]=W/2; hy[2]=H/2;
 }
@@ -1839,7 +1839,7 @@ static void save_meta(const std::string& path, const LifeMeta& m) {
     std::ofstream f(path);
     f << m.age << " " << m.total_meals << " " << m.sessions << " " << m.energy << "\n";
 }
-// Laedt Gewichte (Format wie write_weights: 2x int32-Header + float32). false = nicht da.
+// Loads weights (format like write_weights: 2x int32 header + float32). false = not present.
 static bool load_brain(Network& brain, const std::string& path, int n_post, int n_pre) {
     std::ifstream f(path, std::ios::binary); if (!f) return false;
     int32_t hdr[2]; f.read(reinterpret_cast<char*>(hdr), sizeof(hdr));
@@ -1848,7 +1848,7 @@ static bool load_brain(Network& brain, const std::string& path, int n_post, int 
     f.read(reinterpret_cast<char*>(Wt.data()), Wt.size() * sizeof(float));
     brain.set_weights(Wt); return true;
 }
-// Persistenz fuer den Wert-Readout (LinReadout w,b) — einfacher Float-Dump.
+// Persistence for the value readout (LinReadout w,b) — simple float dump.
 static void save_vec(const std::string& p, const std::vector<float>& w, const std::vector<float>& b){
     std::ofstream f(p, std::ios::binary); int32_t n=(int32_t)w.size(), m=(int32_t)b.size();
     f.write((char*)&n,4); f.write((char*)&m,4);
@@ -1859,23 +1859,23 @@ static bool load_vec(const std::string& p, std::vector<float>& w, std::vector<fl
     f.read((char*)&n,4); f.read((char*)&m,4); if((size_t)n!=w.size()||(size_t)m!=b.size()) return false;
     f.read((char*)w.data(),(long)w.size()*4); f.read((char*)b.data(),(long)b.size()*4); return true;
 }
-// Phase-S/T-Symbolhelfer (weiter unten definiert) — fuer die Symbol-Integration im Wesen.
+// Phase-S/T symbol helpers (defined further below) — for the symbol integration in the being.
 static double s_rnd(unsigned long long& s);
 static std::vector<float> s_sym_input(int sym,int K,int B,float on_hz,unsigned long long& rng);
 static NetParams s_grp_params(int half,int Sg);
 static int s_gwin(Network& g,const std::vector<float>& slice,int Sg,int window,const std::vector<float>& z);
 static int s_gwin_w(const std::vector<float>& W,int Sg,int n_pre,const std::vector<float>& in);
 
-// Eine Trieb-Lebensphase: das Wesen lebt mit Energie/Hunger. Hunger macht das Futter
-// reizvoll (incentive salience skaliert die Sicht); satt -> ruht, hungrig -> jagt.
-// Motor adaptiert langsam weiter. Aktualisiert energy; liefert Mahlzeiten (hungrig/satt).
+// One drive life phase: the being lives with energy/hunger. Hunger makes the food
+// salient (incentive salience scales the sight); sated -> rests, hungry -> hunts.
+// Motor keeps adapting slowly. Updates energy; returns meals (hungry/sated).
 struct SessionLog { long meals=0, hungry_meals=0, sated_meals=0; int explored=0; int haz_early=0, haz_late=0;
     int nutri_eaten=0, nutri_skipped=0, tox_eaten_early=0, tox_eaten_late=0, tox_avoid_early=0, tox_avoid_late=0; };
 
-// Eine ganzheitliche Lebensphase: Hunger entscheidet zwischen JAGEN (hungrig, spikender
-// Motor zum Futter) und NEUGIER-Explorieren (satt, via Habituation im Ortszell-Areal).
-// Eine GEFAHR kostet Energie; das Wesen merkt sie sich nach dem ersten Schmerz und meidet
-// sie. So lebt es reicher: jagen, erkunden, Gefahr meiden — aus Hunger und Neugier.
+// One holistic life phase: hunger decides between HUNTING (hungry, spiking
+// motor toward the food) and CURIOSITY-exploring (sated, via habituation in the place-cell area).
+// A HAZARD costs energy; the being remembers it after the first pain and avoids
+// it. So it lives richer: hunt, explore, avoid danger — out of hunger and curiosity.
 static SessionLog live_session_drive(Network& sx, Network& sy, Network& motor, World& w,
         unsigned long long& rng, int RW, int RH, int A, int present_steps, float on_hz,
         int n_steps, float& energy, float Emax, int food_timeout,
@@ -1885,12 +1885,12 @@ static SessionLog live_session_drive(Network& sx, Network& sy, Network& motor, W
     const int W=w.W, H=w.H, C=W*H;
     const float metab = 1.0f, restore = 30.0f, floor = 0.1f, haz_cost = 22.0f, tox_cost = 15.0f;
     const int dx[4]={0,1,0,-1}, dy[4]={-1,0,1,0};
-    // Typisierte Nahrung: ftype 0=nahrhaft, 1=giftig (je distinkte Erscheinung). Das Wesen WITTERT
-    // den Typ schon beim Erscheinen (Antizipation) und laeuft Giftiges gar nicht erst an; den Wert
-    // lernt es aus seinen ENERGIE-Konsequenzen. Auslesen via Template-Match (robust, wie Phase X/T).
+    // Typed food: ftype 0=nutritious, 1=toxic (each a distinct appearance). The being SMELLS
+    // the type already at appearance (anticipation) and does not even approach toxic ones; the value
+    // it learns from its ENERGY consequences. Readout via template match (robust, like phase X/T).
     int ftype = j_rng(rng,2), cur_tok = 0; const int R_obj = 2*objB;
     auto Wobj = obj.get_weights();
-    // Ortszell-Areal fuer Neugier (Habituation), wie Phase M.
+    // place-cell area for curiosity (habituation), like phase M.
     NetParams np; np.n_pre=C; np.n_post=C; np.w_inh=0.0f; np.w_norm=0.0f;
     np.lif.v_thresh=0.15f; np.lif.theta_plus=0.5f; np.lif.tau_theta=4000.0f;
     Network place(np);
@@ -1904,8 +1904,8 @@ static SessionLog live_session_drive(Network& sx, Network& sy, Network& motor, W
     motor.set_rstdp_mode(true, 0.95f, 0.01f);
     seen[(size_t)w.py*W+w.px]=1; habituate(w.py*W+w.px);
 
-    // Antizipatorisches Erscheinen: wittert den Typ; was es giftig erwartet, laeuft es NICHT an
-    // (kein verschwendeter Weg) -> setzt nur Futter, das es verfolgen will (ftype, cur_tok).
+    // anticipatory appearance: smells the type; what it expects to be toxic it does NOT approach
+    // (no wasted path) -> only places food it wants to pursue (ftype, cur_tok).
     auto spawn_food = [&](int t){
         for (int tries=0; tries<6; ++tries) {
             int ty = j_rng(rng,2);
@@ -1914,10 +1914,10 @@ static SessionLog live_session_drive(Network& sx, Network& sy, Network& motor, W
             auto app = s_sym_input(ty, 2, objB, on_hz, rng);
             int tok = s_gwin_w(Wobj, S_obj, R_obj, app);
             std::vector<float> oneh((size_t)S_obj,0.0f); oneh[tok]=1.0f;
-            bool desperate = energy < 10.0f;                 // verhungernd -> verfolgt auch Risiko
-            bool pursue = (val.predict(oneh)==0) || desperate || (j_rng(rng,100) < 6);  // 6% Erkundung
+            bool desperate = energy < 10.0f;                 // starving -> pursues even risk
+            bool pursue = (val.predict(oneh)==0) || desperate || (j_rng(rng,100) < 6);  // 6% exploration
             if (pursue || tries==5) { w.fx=fx; w.fy=fy; ftype=ty; cur_tok=tok; return; }
-            (t < n_steps/2 ? log.tox_avoid_early : log.tox_avoid_late)++;  // giftig gewittert, NICHT hin
+            (t < n_steps/2 ? log.tox_avoid_early : log.tox_avoid_late)++;  // smelled toxic, did NOT go
         }
     };
     spawn_food(0);
@@ -1926,7 +1926,7 @@ static SessionLog live_session_drive(Network& sx, Network& sy, Network& motor, W
         float hunger = 1.0f - energy/Emax; if (hunger < 0) hunger = 0;
         bool hungry = hunger > 0.5f;
         int action;
-        if (hungry) {                                        // JAGEN: spikender Motor zum Futter
+        if (hungry) {                                        // HUNTING: spiking motor toward the food
             float sal = floor + (1.0f-floor)*hunger;
             auto xin = axis_marginal(w.fx-w.px, w.W-1, RW, on_hz);
             auto yin = axis_marginal(w.fy-w.py, w.H-1, RH, on_hz);
@@ -1939,17 +1939,17 @@ static SessionLog live_session_drive(Network& sx, Network& sy, Network& motor, W
                 auto sp = motor.post_spikes(); for (int a=0;a<A;++a) cnt[a] += sp[a];
             }
             action = 0; for (int a=1;a<A;++a) if (cnt[a]>cnt[action]) action = a;
-        } else {                                             // NEUGIER: zum am wenigsten Gewohnten
+        } else {                                             // CURIOSITY: toward the least habituated
             auto theta = place.get_theta();
             float best=-1e9f; int ba=-1;
             for (int a=0;a<A;++a){ int tx=w.px+dx[a], ty=w.py+dy[a];
                 if (tx<0||tx>=W||ty<0||ty>=H) continue; int cell=ty*W+tx;
-                if (haz_known[(size_t)cell]) continue;       // bekannte Gefahr meiden
+                if (haz_known[(size_t)cell]) continue;       // avoid known hazard
                 float nov=-theta[cell]; if(nov>best){best=nov;ba=a;}
             }
             action = (ba<0 || j_rng(rng,12)==0) ? j_rng(rng,A) : ba;
         }
-        // Gefahr-Reflex: nie wissentlich in eine bekannte Gefahr treten.
+        // hazard reflex: never knowingly step into a known hazard.
         { int tx=w.px+dx[action], ty=w.py+dy[action];
           if (tx>=0&&tx<W&&ty>=0&&ty<H && haz_known[(size_t)ty*W+tx]) {
             for (int a=0;a<A;++a){ int nx=w.px+dx[a], ny=w.py+dy[a];
@@ -1958,21 +1958,21 @@ static SessionLog live_session_drive(Network& sx, Network& sy, Network& motor, W
         int od = j_manhattan(w); j_move(w, action); int nd = j_manhattan(w);
         int cur = w.py*W+w.px;
         bool ate = (w.px==w.fx&&w.py==w.fy);
-        if (hungry) {                                        // Motor lernt nur beim Jagen
+        if (hungry) {                                        // motor learns only while hunting
             motor.apply_reward((nd<od)?1.0f:-1.0f); motor.normalize();
             for (int s=0;s<3;++s){ sx.step_with_rates(zx,false); sy.step_with_rates(zy,false);
                 motor.step_with_pre_spikes(cat_spikes(sx.post_spikes(),sy.post_spikes()),false); }
         }
         habituate(cur); seen[(size_t)cur]=1;
         energy -= metab;
-        if (is_haz(w.px, w.py)) {                            // Schmerz: Energie weg, merken
+        if (is_haz(w.px, w.py)) {                            // pain: energy lost, memorize
             energy -= haz_cost; (t < n_steps/2 ? log.haz_early : log.haz_late)++;
             haz_known[(size_t)cur]=1;
         }
         if (ate) {
-            // Es hat sich am Erscheinen fuer dieses Futter entschieden -> frisst es und lernt den Wert.
+            // it decided at appearance to go for this food -> eats it and learns the value.
             std::vector<float> oneh((size_t)S_obj, 0.0f); oneh[cur_tok]=1.0f;
-            val.train(oneh, (ftype==0)?0:1, 0.2f);           // Wert AUS DER KONSEQUENZ lernen
+            val.train(oneh, (ftype==0)?0:1, 0.2f);           // learn the value FROM THE CONSEQUENCE
             if (ftype==0) { energy += restore; if (energy>Emax) energy=Emax; ++log.meals;
                             if (hungry) ++log.hungry_meals; else ++log.sated_meals; ++log.nutri_eaten; }
             else { energy -= tox_cost; (t<n_steps/2?log.tox_eaten_early:log.tox_eaten_late)++; }
@@ -1990,7 +1990,7 @@ static int run_live() {
     const int W = LIFE_W, H = LIFE_H, A = 4;
     const int RW = 2*W-1, RH = 2*H-1, Mx = LIFE_M, My = LIFE_M;
     const int present_steps = 20, session_steps = 6000, food_timeout = 3*(W+H), pretrain = 12000;
-    const int objB = 8, S_obj = LIFE_SOBJ, R_obj = 2*objB;  // Symbol-Areal fuer Objekttypen
+    const int objB = 8, S_obj = LIFE_SOBJ, R_obj = 2*objB;  // symbol area for object types
     const float on_hz = 150.0f;
     std::filesystem::create_directories("being");
     const std::string sxp = "being/sx.bin", syp = "being/sy.bin",
@@ -1998,13 +1998,13 @@ static int run_live() {
                       objp = "being/obj.bin", valp = "being/val.bin";
     std::vector<float> zx(RW, 0.0f), zy(RH, 0.0f);
 
-    // Das ganze Wesen: zwei selbst-gelernte Sehkarten + Motor (alle persistent).
+    // the whole being: two self-learned sight maps + motor (all persistent).
     Network sx(axis_sensory_params(RW, Mx)), sy(axis_sensory_params(RH, My));
     NetParams mp; mp.n_pre = Mx+My; mp.n_post = A; mp.w_inh = 0.6f; mp.w_norm = 0.2f*(Mx+My);
     mp.lif.v_thresh = 0.15f; mp.stdp.a_plus = 0.02f; mp.stdp.a_minus = 0.015f; mp.stdp.w_max = 1.0f;
     Network motor(mp);
-    Network obj(s_grp_params(R_obj, S_obj));              // kategorisiert Objekt-Erscheinungen
-    LinReadout val(2, S_obj);                             // gelernter Wert je Symbol (gut/giftig)
+    Network obj(s_grp_params(R_obj, S_obj));              // categorizes object appearances
+    LinReadout val(2, S_obj);                             // learned value per symbol (good/toxic)
 
     LifeMeta m = load_meta(meta_path);
     bool born = !load_brain(motor, mop, A, Mx+My);
@@ -2020,13 +2020,13 @@ static int run_live() {
         World wv{W,H, j_rng(rng,W),j_rng(rng,H), j_rng(rng,W),j_rng(rng,H)};
         while (wv.fx==wv.px&&wv.fy==wv.py){ wv.fx=j_rng(rng,W); wv.fy=j_rng(rng,H); }
         pretrain_2axis(sx, sy, wv, rng, RW, RH, A, present_steps, on_hz, pretrain, food_timeout, zx, zy);
-        // Zweite kritische Periode: die Jagd-Fertigkeit (volle Salienz, vor dem Trieb). Einfaches
-        // Vollwelt-Forage — in der 12x10-Welt deckt der Random-Spawn alle Offsets gut ab; ein
-        // Curriculum (erst nah) verschwendet hier Trainingszeit. Mehr Schritte (groessere Welt als
-        // das 7x7-Original) -> robusterer Kaltstart-Jaeger.
+        // second critical period: the hunting skill (full salience, before the drive). Simple
+        // full-world forage — in the 12x10 world the random spawn covers all offsets well; a
+        // curriculum (first near) wastes training time here. More steps (larger world than
+        // the 7x7 original) -> a more robust cold-start hunter.
         forage_2axis(sx, sy, motor, wv, rng, RW, RH, A, present_steps, on_hz, 15000,
                      /*learn=*/true, food_timeout, 0.03f, zx, zy);
-        m = LifeMeta{};                                   // neue Biografie (alte Welt passt nicht mehr)
+        m = LifeMeta{};                                   // new biography (old world no longer fits)
         m.energy = Emax;
         std::printf("  (critical periods: vision AND hunting have developed)\n");
     } else {
@@ -2037,8 +2037,8 @@ static int run_live() {
                     m.energy, m.energy < Emax*0.5f ? "hungry" : "sated");
     }
 
-    // Symbol-Areal fuer Objekttypen: existiert es noch nicht (neues ODER aelteres Wesen ohne
-    // Symbole), bildet es sich JETZT unueberwacht (kritische Periode "Erscheinungen erkennen").
+    // symbol area for object types: if it does not yet exist (new OR older being without
+    // symbols), it forms NOW unsupervised (critical period "recognize appearances").
     if (!load_brain(obj, objp, S_obj, R_obj)) {
         obj.set_weights(init_weights(S_obj, R_obj, 0.1f, 0.2f)); obj.normalize();
         std::vector<float> zO(R_obj, 0.0f); unsigned long long orng = rng ^ 0xCA7F00Dull;
@@ -2048,17 +2048,17 @@ static int run_live() {
         obj.set_theta(std::vector<float>(S_obj,0.0f));
         std::printf("  (symbol area for object types has formed — values are learned by living)\n");
     }
-    load_vec(valp, val.w, val.b);                        // Wert-Readout (fehlt -> frisch bei 0)
+    load_vec(valp, val.w, val.b);                        // value readout (missing -> fresh at 0)
 
-    // Wie gut sieht & jagt es (beim Erwachen, ohne zu lernen)?
+    // how well does it see & hunt (on waking, without learning)?
     World wp{W,H, j_rng(rng,W),j_rng(rng,H), j_rng(rng,W),j_rng(rng,H)};
     while (wp.fx==wp.px&&wp.fy==wp.py){ wp.fx=j_rng(rng,W); wp.fy=j_rng(rng,H); }
     long wake = forage_2axis(sx, sy, motor, wp, rng, RW, RH, A, present_steps, on_hz, 3000,
                              /*learn=*/false, food_timeout, 0.0f, zx, zy);
     std::printf("  Skill on waking: %ld food/3000 (full salience).\n", wake);
 
-    // Ganzheitliche Lebensphase: jagt wenn hungrig, exploriert aus Neugier wenn satt,
-    // meidet Gefahren. Mehrere feste Gefahrenzellen — jede einzeln durch Schmerz lernen.
+    // holistic life phase: hunts when hungry, explores out of curiosity when sated,
+    // avoids hazards. Several fixed hazard cells — each learned individually through pain.
     int hxs[LIFE_NHAZ], hys[LIFE_NHAZ]; life_hazards(W, H, hxs, hys);
     auto on_haz = [&](int x,int y){ for(int h=0;h<LIFE_NHAZ;++h) if(x==hxs[h]&&y==hys[h]) return true;
         return false; };
@@ -2076,7 +2076,7 @@ static int run_live() {
     save_vec(valp, val.w, val.b);
     save_meta(meta_path, m);
 
-    // Symbol-Reinheit (Token -> wahrer Objekttyp; Template-Readout, nur zur Auswertung).
+    // symbol purity (token -> true object type; template readout, for evaluation only).
     { auto Wo=obj.get_weights(); unsigned long long er=rng^0xBEE5ull;
       std::vector<std::vector<long>> cf(S_obj,std::vector<long>(2,0));
       for(int t=0;t<400;++t){ int ty=j_rng(er,2); auto a=s_sym_input(ty,2,objB,on_hz,er);
@@ -2096,14 +2096,14 @@ static int run_live() {
 }
 
 // ===========================================================================
-// Phase L: INNERE TRIEBE — das Wesen handelt aus eigenem Antrieb. Statt der
-// designten Belohnung („naeher = gut") bekommt es einen Energie-/Hunger-Haushalt:
-// Energie sinkt mit jedem Schritt (Stoffwechsel), Fressen fuellt sie auf. Der
-// Antrieb entsteht INTERN aus dem Hunger — biologisch: incentive salience. Satt:
-// Futter ist kaum reizvoll (Netzhaut dunkel) und Fortschritt wird kaum belohnt ->
-// es jagt nicht. Hungrig: Futter leuchtet auf, Belohnung steigt -> es jagt. So
-// reguliert es sich SELBST und ueberlebt. Kontrast: ohne Trieb (Reiz/Belohnung
-// ungated) jagt es stur und frisst zustandsblind.
+// Phase L: INNER DRIVES — the being acts from its own drive. Instead of the
+// designed reward ("closer = good") it gets an energy/hunger budget:
+// energy drops with every step (metabolism), eating refills it. The
+// drive arises INTERNALLY from hunger — biologically: incentive salience. Sated:
+// food is barely salient (retina dark) and progress is barely rewarded ->
+// it does not hunt. Hungry: food lights up, reward rises -> it hunts. This way
+// it regulates itself BY ITSELF and survives. Contrast: without drive (stimulus/reward
+// ungated) it hunts stubbornly and eats blind to its state.
 // ===========================================================================
 
 struct DriveStats { float emean, emin; float hmr, smr; int starv_first, starv_second; };
@@ -2121,8 +2121,8 @@ static DriveStats live_with_drive(bool drive, int W, int H, int A, int nx, int n
     World w{W,H, j_rng(rng,W),j_rng(rng,H), j_rng(rng,W),j_rng(rng,H)};
     while (w.fx==w.px&&w.fy==w.py){ w.fx=j_rng(rng,W); w.fy=j_rng(rng,H); }
 
-    // Kritische Periode: erst die JAGD-Fertigkeit lernen (volle Salienz, wie Phase J) —
-    // entkoppelt vom Trieb, sonst destabilisiert die schwankende Helligkeit das Lernen.
+    // critical period: first learn the HUNTING skill (full salience, like phase J) —
+    // decoupled from the drive, otherwise the fluctuating brightness destabilizes the learning.
     { int since0=0;
       for (int t=0;t<6000;++t){
         auto rates=j_sense(w,nx,ny,on_hz);
@@ -2137,18 +2137,18 @@ static DriveStats live_with_drive(bool drive, int W, int H, int A, int nx, int n
             do{w.fx=j_rng(rng,W);w.fy=j_rng(rng,H);}while(w.fx==w.px&&w.fy==w.py); since0=0; }
       }
     }
-    brain.set_rstdp_mode(true, 0.95f, 0.01f);          // danach langsamer adaptieren
+    brain.set_rstdp_mode(true, 0.95f, 0.01f);          // adapt more slowly afterwards
 
     float energy = Emax, emin = Emax, esum = 0;
     long hungry_steps=0, sated_steps=0, hungry_meals=0, sated_meals=0;
     int starv_first=0, starv_second=0, since=0;
     for (int t = 0; t < lifetime; ++t) {
         float hunger = 1.0f - energy/Emax; if (hunger < 0) hunger = 0;
-        // Incentive salience: das Beduerfnis (Hunger) macht das Futter reizvoll. Der
-        // Antrieb steckt HIER — die Jagd-FAEHIGKEIT lernt das Wesen ungated (zuverlaessig).
+        // incentive salience: the need (hunger) makes the food salient. The
+        // drive sits HERE — the hunting ABILITY the being learns ungated (reliably).
         float sal = drive ? (floor + (1.0f-floor)*hunger) : 1.0f;
         auto rates = j_sense(w, nx, ny, on_hz);
-        for (auto& v : rates) v *= sal;                              // satt -> Futter "dunkel"
+        for (auto& v : rates) v *= sal;                              // sated -> food "dark"
         brain.clear_eligibility();
         std::vector<long> cnt(A, 0);
         for (int s = 0; s < present_steps; ++s) {
@@ -2158,14 +2158,14 @@ static DriveStats live_with_drive(bool drive, int W, int H, int A, int nx, int n
         int action = 0; for (int a=1;a<A;++a) if (cnt[a]>cnt[action]) action = a;
         int old_d = j_manhattan(w); j_move(w, action); int new_d = j_manhattan(w);
         bool ate = (w.px==w.fx&&w.py==w.fy);
-        brain.apply_reward((new_d < old_d) ? 1.0f : -1.0f);          // appetitive Fortschritt
+        brain.apply_reward((new_d < old_d) ? 1.0f : -1.0f);          // appetitive progress
         brain.normalize();
         for (int s=0;s<3;++s) brain.step_with_rates(zero, false);
 
         energy -= metab;
         bool hungry = hunger > 0.5f;
         if (hungry) ++hungry_steps; else ++sated_steps;
-        if (ate || ++since > food_timeout) {                         // Anti-Fallen (wie Phase J)
+        if (ate || ++since > food_timeout) {                         // anti-trap (like phase J)
             if (ate) { energy = energy + restore; if (energy > Emax) energy = Emax;
                        if (hungry) ++hungry_meals; else ++sated_meals; }
             do { w.fx=j_rng(rng,W); w.fy=j_rng(rng,H); } while (w.fx==w.px&&w.fy==w.py); since = 0;
@@ -2185,42 +2185,42 @@ static int run_phaseL() {
     const int W=7, H=7, A=4, nx=2*W-1, ny=2*H-1, N=nx+ny;
     const int present_steps=20, lifetime=18000;
     const float on_hz=150.0f;
-    std::printf("=== Phase L: INNERE TRIEBE — das Wesen handelt aus eigenem Antrieb ===\n");
-    std::printf("Energie sinkt pro Schritt, Fressen fuellt auf. Antrieb = Hunger (incentive salience).\n\n");
+    std::printf("=== Phase L: INNER DRIVES — the being acts from its own drive ===\n");
+    std::printf("Energy drops per step, eating refills it. Drive = hunger (incentive salience).\n\n");
 
     DriveStats d = live_with_drive(true,  W,H,A,nx,ny,N, present_steps, lifetime, on_hz);
     DriveStats o = live_with_drive(false, W,H,A,nx,ny,N, present_steps, lifetime, on_hz);
 
-    std::printf("MIT Trieb:   Energie mittel %.0f (min %.0f), Hungersnoete fruehes/spaetes Leben %d/%d,\n"
-                "             Mahl/Schritt  hungrig %.3f  vs  satt %.3f\n",
+    std::printf("WITH drive:   energy mean %.0f (min %.0f), famines early/late life %d/%d,\n"
+                "             meals/step  hungry %.3f  vs  sated %.3f\n",
                 d.emean, d.emin, d.starv_first, d.starv_second, d.hmr, d.smr);
-    std::printf("OHNE Trieb:  Energie mittel %.0f (min %.0f), Hungersnoete %d/%d,\n"
-                "             Mahl/Schritt  hungrig %.3f  vs  satt %.3f\n",
+    std::printf("WITHOUT drive:  energy mean %.0f (min %.0f), famines %d/%d,\n"
+                "             meals/step  hungry %.3f  vs  sated %.3f\n",
                 o.emean, o.emin, o.starv_first, o.starv_second, o.hmr, o.smr);
 
-    bool selfreg = (d.hmr > d.smr*1.5f + 0.001f);        // jagt v.a. wenn hungrig
-    bool survives = (d.starv_second <= d.starv_first/2);  // lernt Hungersnoete zu vermeiden
+    bool selfreg = (d.hmr > d.smr*1.5f + 0.001f);        // hunts mainly when hungry
+    bool survives = (d.starv_second <= d.starv_first/2);  // learns to avoid famines
     std::printf("\n");
     if (selfreg && survives)
         std::printf(
-            ">>> WESEN MIT EIGENEM ANTRIEB: kein designtes Belohnungssignal mehr — es jagt aus\n"
-            "    HUNGER. Es frisst v.a. wenn hungrig (%.3f vs %.3f satt) und lernt, Hungersnoete\n"
-            "    zu vermeiden (%d -> %d). Selbst-reguliertes Verhalten aus einem inneren Beduerfnis.\n",
+            ">>> BEING WITH ITS OWN DRIVE: no designed reward signal anymore — it hunts out of\n"
+            "    HUNGER. It eats mainly when hungry (%.3f vs %.3f sated) and learns to avoid\n"
+            "    famines (%d -> %d). Self-regulated behavior out of an inner need.\n",
             d.hmr, d.smr, d.starv_first, d.starv_second);
     else
-        std::printf(">>> (Selbstregulation noch nicht klar — hungrig %.3f vs satt %.3f, Hunger %d->%d)\n",
+        std::printf(">>> (self-regulation not clear yet — hungry %.3f vs sated %.3f, hunger %d->%d)\n",
                     d.hmr, d.smr, d.starv_first, d.starv_second);
     return (selfreg && survives) ? 0 : 2;
 }
 
 // ===========================================================================
-// Phase M: EMERGENTE NEUGIER via HABITUATION (Stufe 2). Kein hand-codierter
-// Zaehler — die Neuheit ist ein NEURONALER Zustand: ein spikendes Ortszell-Areal
-// mit Homoeostase (theta = Gewoehnung). Besuchte Orte HABITUIEREN (ihr Ortssignal
-// wird schwach); das Wesen wird zu un-habituierten (neuen) Orten gezogen. Weil
-// theta langsam ABKLINGT, wird Altes wieder neu -> LEBENSLANGE Neugier statt
-// Einmal-Abdeckung. Dieselbe Homoeostase, die in Phase I Wissen schuetzt, treibt
-// hier die Exploration. Welt: zwei Raeume, eine Tuer (Karte: entdeckte Waende).
+// Phase M: EMERGENT CURIOSITY via HABITUATION (stage 2). No hand-coded
+// counter — novelty is a NEURONAL state: a spiking place-cell area
+// with homeostasis (theta = habituation). Visited places HABITUATE (their place signal
+// becomes weak); the being is drawn to un-habituated (new) places. Because
+// theta slowly DECAYS, old becomes new again -> LIFELONG curiosity instead of
+// one-time coverage. The same homeostasis that protects knowledge in phase I drives
+// exploration here. World: two rooms, one door (map: discovered walls).
 // ===========================================================================
 
 struct ExploreStats { std::vector<int> cov; int walls_found; int late_distinct; };
@@ -2230,14 +2230,14 @@ static ExploreStats explore_hab(bool curious, int W, int H, int A, int lifetime,
     const int C=W*H, wallx=W/2, doory=H/2; const float on_hz=150.0f; const int late_win=1500;
     auto is_wall = [&](int x,int y){ return x==wallx && y!=doory; };
     const int dx[4]={0,1,0,-1}, dy[4]={-1,0,1,0};
-    // Spikendes Ortszell-Areal: je Zelle ein Neuron (Identitaet), mit Homoeostase.
+    // spiking place-cell area: one neuron per cell (identity), with homeostasis.
     NetParams np; np.n_pre=C; np.n_post=C; np.w_inh=0.0f; np.w_norm=0.0f;
     np.lif.v_thresh=0.15f; np.lif.theta_plus=0.5f; np.lif.tau_theta=4000.0f;
     Network place(np);
     { std::vector<float> Wm((size_t)C*C,0.0f); for(int c=0;c<C;++c) Wm[(size_t)c*C+c]=3.0f;
       place.set_weights(Wm); }
     auto habituate = [&](int cell){ std::vector<float> r(C,0.0f); r[cell]=on_hz;
-        for(int s=0;s<6;++s) place.step_with_rates(r,false); };   // Ort feuert -> theta steigt
+        for(int s=0;s<6;++s) place.step_with_rates(r,false); };   // place fires -> theta rises
     unsigned long long rng=0xC0FFEEull;
     World w{W,H, j_rng(rng,wallx), j_rng(rng,H), 0,0}; while(is_wall(w.px,w.py)) w.py=(w.py+1)%H;
     std::vector<char> seen(C,0), seen_late(C,0), blocked(C,0);
@@ -2247,12 +2247,12 @@ static ExploreStats explore_hab(bool curious, int W, int H, int A, int lifetime,
         if (t==lifetime-late_win) std::fill(seen_late.begin(), seen_late.end(), 0);
         int action;
         if (curious) {
-            auto theta = place.get_theta();          // Gewoehnungs-Landkarte (neuronal)
+            auto theta = place.get_theta();          // habituation map (neuronal)
             float best=-1e9f; int ba=-1;
             for (int a=0;a<A;++a){ int tx=w.px+dx[a], ty=w.py+dy[a];
                 if (tx<0||tx>=W||ty<0||ty>=H) continue; int cell=ty*W+tx;
                 if (blocked[(size_t)cell]) continue;
-                float nov = -theta[cell];            // wenig Gewoehnung = neu
+                float nov = -theta[cell];            // little habituation = new
                 if (nov>best){ best=nov; ba=a; }
             }
             action = (ba<0 || j_rng(rng,12)==0) ? j_rng(rng,A) : ba;
@@ -2274,39 +2274,39 @@ static int run_phaseM() {
     const int W=11, H=11, A=4, lifetime=6000;
     const int passable = W*H - (H-1);
     const int ckpts[4] = {300, 800, 1500, 6000};
-    std::printf("=== Phase M: EMERGENTE NEUGIER via HABITUATION (Stufe 2) ===\n");
-    std::printf("Neuheit = neuronale Gewoehnung (Homoeostase im Ortszell-Areal). Zwei Raeume, eine Tuer.\n");
-    std::printf("Erreichbare Zellen: %d. Lebenslaenge %d.\n\n", passable, lifetime);
+    std::printf("=== Phase M: EMERGENT CURIOSITY via HABITUATION (stage 2) ===\n");
+    std::printf("Novelty = neuronal habituation (homeostasis in the place-cell area). Two rooms, one door.\n");
+    std::printf("Reachable cells: %d. Lifetime %d.\n\n", passable, lifetime);
     ExploreStats c = explore_hab(true,  W,H,A, lifetime, ckpts, 4);
     ExploreStats r = explore_hab(false, W,H,A, lifetime, ckpts, 4);
-    std::printf("Abgedeckte Zellen (von %d) nach Schritt:", passable);
+    std::printf("Covered cells (of %d) after step:", passable);
     for (int k=0;k<4;++k) std::printf(" %4d", ckpts[k]); std::printf("\n");
-    std::printf("  NEUGIERIG: "); for (int v:c.cov) std::printf(" %4d", v); std::printf("\n");
-    std::printf("  ZUFALL:    "); for (int v:r.cov) std::printf(" %4d", v); std::printf("\n");
-    int mc = c.cov.size()>1?c.cov[1]:0, mr = r.cov.size()>1?r.cov[1]:0;   // Schritt 800
-    std::printf("\nGewoehnung entdeckte %d Wandzellen. Abdeckung@800: neugierig %d vs zufall %d.\n",
+    std::printf("  CURIOUS: "); for (int v:c.cov) std::printf(" %4d", v); std::printf("\n");
+    std::printf("  RANDOM:  "); for (int v:r.cov) std::printf(" %4d", v); std::printf("\n");
+    int mc = c.cov.size()>1?c.cov[1]:0, mr = r.cov.size()>1?r.cov[1]:0;   // step 800
+    std::printf("\nHabituation discovered %d wall cells. Coverage@800: curious %d vs random %d.\n",
                 c.walls_found, mc, mr);
-    std::printf("Lebenslange Neugier: verschiedene Zellen im LETZTEN Lebensdrittel: neugierig %d vs zufall %d\n",
+    std::printf("Lifelong curiosity: distinct cells in the LAST third of life: curious %d vs random %d\n",
                 c.late_distinct, r.late_distinct);
     bool win = (mc >= mr + 20) && (c.late_distinct >= passable/2);
     std::printf("\n");
     if (win)
         std::printf(
-            ">>> EMERGENTE NEUGIER: kein Zaehler, keine Belohnung — die HOMOEOSTASE (Gewoehnung) im\n"
-            "    Ortszell-Areal treibt das Wesen zum Neuen. Es findet die Tuer und deckt die Welt\n"
-            "    schneller ab als Zufall (@800: %d vs %d). Und weil Gewoehnung abklingt, bleibt es\n"
-            "    LEBENSLANG neugierig: im letzten Lebensdrittel noch %d verschiedene Zellen besucht.\n"
-            "    Neugier als Emergenz eines neuronalen Bausteins.\n",
+            ">>> EMERGENT CURIOSITY: no counter, no reward — the HOMEOSTASIS (habituation) in the\n"
+            "    place-cell area drives the being toward the new. It finds the door and covers the world\n"
+            "    faster than random (@800: %d vs %d). And because habituation decays, it stays\n"
+            "    LIFELONG curious: in the last third of life it still visited %d distinct cells.\n"
+            "    Curiosity as the emergence of a neuronal building block.\n",
             mc, mr, c.late_distinct);
     else
-        std::printf(">>> (Neugier noch nicht klar — @800 %d vs %d, spaet-distinct %d vs %d)\n",
+        std::printf(">>> (curiosity not clear yet — @800 %d vs %d, late-distinct %d vs %d)\n",
                     mc, mr, c.late_distinct, r.late_distinct);
     return win ? 0 : 2;
 }
 
-// Phase P: Tiefe-erzwingende Paritaet — MIT zwei Massen nebeneinander: behavioral
-// (Online-Readout, verrauscht) UND Separierbarkeit (Offline-Perzeptron auf den
-// Hidden-Codes, wie Phase F). Zeigt, ob die Hidden-Schicht WIRKLICH lernt.
+// Phase P: depth-forcing parity — WITH two measures side by side: behavioral
+// (online readout, noisy) AND separability (offline perceptron on the
+// hidden codes, like phase F). Shows whether the hidden layer REALLY learns.
 static std::vector<float> parity_input(int b, int N, int Mper, float on_hz) {
     std::vector<float> r((size_t)2*N*Mper, 0.0f);
     for (int i=0;i<N;++i){ int v=(b>>i)&1; int base=(2*i+v)*Mper;
@@ -2315,7 +2315,7 @@ static std::vector<float> parity_input(int b, int N, int Mper, float on_hz) {
 }
 static int parity_of(int b, int N){ int p=0; for(int i=0;i<N;++i) p^=(b>>i)&1; return p; }
 
-// Misst Separierbarkeit + Feuer-Aktivitaet (gesamt je Kombi) eines Hidden-Areals.
+// Measures separability + firing activity (total per combo) of a hidden area.
 static int p_measure(Network& h1, int N, int Mper, int H, int present, int rest, float on_hz,
                      std::vector<double>& act_per_combo) {
     int combos=1<<N; std::vector<float> zD((size_t)2*N*Mper,0.0f);
@@ -2333,7 +2333,7 @@ static int p_measure(Network& h1, int N, int Mper, int H, int present, int rest,
     return sc;
 }
 
-// Trainiert 1-Hidden-FA auf N-Bit-Paritaet, liefert die trainierte Schicht (in net) zurueck.
+// Trains 1-hidden FA on N-bit parity, returns the trained layer (in net).
 static void p_train1(Network& net, LinReadout& read, int N, int Mper, int H, int present,
                      int rest, float on_hz, int n_train, float lr_h, float lr_o) {
     int D=2*N*Mper, K=2, combos=1<<N; std::vector<float> zD(D,0.0f);
@@ -2346,7 +2346,7 @@ static void p_train1(Network& net, LinReadout& read, int N, int Mper, int H, int
         net.apply_reward_vec(d); net.normalize(); }
 }
 
-// 2. Schicht schichtweise auf der EINGEFRORENEN ersten trainieren (FA).
+// Train the 2nd layer layer-wise on the FROZEN first one (FA).
 static void p_train2(Network& h1, Network& h2, LinReadout& read2, int N, int Mper, int H,
                      int present, int rest, float on_hz, int n_train, float lr_h, float lr_o) {
     int D=2*N*Mper, K=2, combos=1<<N; std::vector<float> zD(D,0.0f), zH(H,0.0f);
@@ -2360,7 +2360,7 @@ static void p_train2(Network& h1, Network& h2, LinReadout& read2, int N, int Mpe
         std::vector<float> d(H,0.0f); for(int j=0;j<H;++j){float dd=0;for(int k=0;k<K;++k)dd+=B[(size_t)j*K+k]*e[k];d[j]=dd;}
         h2.apply_reward_vec(d); h2.normalize(); }
 }
-// Separierbarkeit des 2-Schicht-Codes (durch H1->H2).
+// Separability of the 2-layer code (through H1->H2).
 static int p_measure2(Network& h1, Network& h2, int N, int Mper, int H, int present, int rest, float on_hz) {
     int combos=1<<N; std::vector<float> zD((size_t)2*N*Mper,0.0f), zH(H,0.0f);
     std::vector<std::vector<double>> code(combos, std::vector<double>(H,0.0)); std::vector<int> lab(combos);
@@ -2385,24 +2385,24 @@ static int run_phaseP() {
         np.w_inh=0.0f; np.w_norm=0.5f*D; np.lif.v_thresh=0.5f;
         np.stdp.a_plus=0.02f; np.stdp.a_minus=0.015f; np.stdp.w_max=1.0f; return np; };
 
-    std::printf("=== Phase P: Tiefe-erzwingende Paritaet — Tiefen-Test mit Separierbarkeit ===\n");
-    std::printf("Mass = Trennbarkeit des Hidden-Codes (Offline-Perzeptron). Behavioral-Readout verkauft unter Wert.\n\n");
-    std::printf("  N (Kombis) | flach(linear) | 1-Hidden | 2-Hidden (schichtweise)\n");
+    std::printf("=== Phase P: depth-forcing parity — depth test with separability ===\n");
+    std::printf("Measure = separability of the hidden code (offline perceptron). Behavioral readout sells short.\n\n");
+    std::printf("  N (combos) | shallow(linear) | 1-hidden | 2-hidden (layer-wise)\n");
 
-    // N=2 (XOR): 1 Schicht reicht
+    // N=2 (XOR): 1 layer is enough
     { int N=2, D=2*N*Mper, combos=1<<N;
       Network h1(build_h1(N)); h1.set_weights(init_weights(H,D,0.1f,0.2f)); h1.normalize();
       LinReadout r1(K,H); p_train1(h1,r1,N,Mper,H,present,rest,on_hz,4000,lr_h,lr_o);
       std::vector<double> a; int s1=p_measure(h1,N,Mper,H,present,rest,on_hz,a);
-      std::printf("  2 ( 4)     |     2/4       |  %d/4    |   (entfaellt)\n", s1); }
+      std::printf("  2 ( 4)     |     2/4       |  %d/4    |   (n/a)\n", s1); }
 
-    // N=4 (4-Bit-Paritaet): 1 Schicht scheitert -> braucht Tiefe
+    // N=4 (4-bit parity): 1 layer fails -> needs depth
     int s1=0, s2=0;
     { int N=4, D=2*N*Mper, combos=1<<N;
       Network h1(build_h1(N)); h1.set_weights(init_weights(H,D,0.1f,0.2f)); h1.normalize();
       LinReadout r1(K,H); p_train1(h1,r1,N,Mper,H,present,rest,on_hz,7000,lr_h,lr_o);
       std::vector<double> a; s1=p_measure(h1,N,Mper,H,present,rest,on_hz,a);
-      // 2. Schicht schichtweise (Anti-Hunger: niedrige Schwelle, kraeftiger Antrieb)
+      // 2nd layer layer-wise (anti-starvation: low threshold, strong drive)
       NetParams h2p; h2p.n_pre=H; h2p.n_post=H; h2p.w_inh=0.0f; h2p.w_norm=0.6f*H;
       h2p.lif.v_thresh=0.4f; h2p.stdp.a_plus=0.02f; h2p.stdp.a_minus=0.015f; h2p.stdp.w_max=1.0f;
       Network h2(h2p); h2.set_weights(init_weights(H,H,0.1f,0.2f)); h2.normalize();
@@ -2413,25 +2413,25 @@ static int run_phaseP() {
     std::printf("\n");
     bool depth_helps = (s2 >= s1 + 4) && (s2 >= 13);
     if (depth_helps)
-        std::printf(">>> TIEFE HILFT: wo eine Schicht bei 4-Bit-Paritaet scheitert (%d/16), macht die ZWEITE\n"
-                    "    Schicht den Code trennbar (%d/16) — mehrschichtiges lokales Lernen bringt hier echten\n"
-                    "    Tiefennutzen, auf der Aufgabe, die ihn erzwingt.\n", s1, s2);
+        std::printf(">>> DEPTH HELPS: where one layer fails on 4-bit parity (%d/16), the SECOND\n"
+                    "    layer makes the code separable (%d/16) — multi-layer local learning brings real\n"
+                    "    depth benefit here, on the task that forces it.\n", s1, s2);
     else
-        std::printf(">>> EHRLICH: die zweite Schicht faengt es NICHT auf (1-Hidden %d/16 -> 2-Hidden %d/16).\n"
-                    "    Die Aufgabe erzwingt Tiefe (1 Schicht scheitert), aber die spikende Mehrschicht-\n"
-                    "    Kopplung liefert sie hier nicht — die Wand, jetzt sauber gemessen statt vermutet.\n", s1, s2);
+        std::printf(">>> HONEST: the second layer does NOT catch it (1-hidden %d/16 -> 2-hidden %d/16).\n"
+                    "    The task forces depth (1 layer fails), but the spiking multi-layer\n"
+                    "    coupling does not deliver it here — the wall, now cleanly measured instead of assumed.\n", s1, s2);
     return 0;
 }
 
-// ===== Phase Pc: KOMPOSITIONELLE Tiefe =====================================
-// Paritaet-4 = XOR(XOR(b0,b1), XOR(b2,b3)). Statt eine monolithische 2. Schicht
-// den verschraenkten Code entwirren zu lassen (Phase P: scheitert, 6/16), liefern
-// wir die STRUKTUR: zwei XOR-Module (je ein Phase-F-XOR-Netz auf EINEM Bit-Paar) +
-// ein spikender Kombinierer. Jedes Teilstueck ist ein loesbares 2-Bit-XOR. Dieselbe
-// Lehre wie das Achsen-Entwirren beim Sehen (Phase K): nicht das verschraenkte Ganze
-// einer generischen Schicht aufbuerden, sondern in lokal loesbare Stuecke zerlegen.
+// ===== Phase Pc: COMPOSITIONAL depth =====================================
+// Parity-4 = XOR(XOR(b0,b1), XOR(b2,b3)). Instead of letting a monolithic 2nd layer
+// disentangle the entangled code (phase P: fails, 6/16), we supply
+// the STRUCTURE: two XOR modules (each a phase-F XOR net on ONE bit pair) +
+// a spiking combiner. Each piece is a solvable 2-bit XOR. The same
+// lesson as the axis disentangling in vision (phase K): do not burden a generic
+// layer with the entangled whole, but decompose into locally solvable pieces.
 
-// Kombinierer schichtweise (FA) trainieren: Eingang = [codeA | codeB] der zwei Module.
+// Train the combiner layer-wise (FA): input = [codeA | codeB] of the two modules.
 static void pc_train(Network& gA, Network& gB, Network& comb, LinReadout& read,
                      int Mper, int Hg, int H2, int present, int rest, float on_hz,
                      int n_train, float lr_h, float lr_o) {
@@ -2449,7 +2449,7 @@ static void pc_train(Network& gA, Network& gB, Network& comb, LinReadout& read,
         std::vector<float> d(H2,0.0f); for(int j=0;j<H2;++j){float dd=0;for(int k=0;k<K;++k)dd+=B[(size_t)j*K+k]*e[k];d[j]=dd;}
         comb.apply_reward_vec(d); comb.normalize(); }
 }
-// Separierbarkeit des Kombinierer-Codes ueber alle 16 Kombis.
+// Separability of the combiner code over all 16 combos.
 static int pc_measure(Network& gA, Network& gB, Network& comb, int Mper, int Hg, int H2,
                       int present, int rest, float on_hz) {
     std::vector<float> zG((size_t)2*2*Mper,0.0f), zC((size_t)2*Hg,0.0f);
@@ -2469,13 +2469,13 @@ static int pc_measure(Network& gA, Network& gB, Network& comb, int Mper, int Hg,
         if(sc==16) break; }
     return sc;
 }
-// Sauberer Kombinierer: relais die MODUL-ENTSCHEIDUNG (1 quantisiertes Bit je Modul)
-// statt des verteilten, mehrdeutigen Codes. Isoliert, ob die Wand "Tiefe" ist oder
-// "XOR ueber verteilte/degenerierte Codes". Dann ist der Kombinierer wieder ein
-// SAUBERES 2-Bit-XOR (Phase F) — auf den Entscheidungen der Vorstufe.
-// Saubere Modul-Entscheidung je Pattern: Offline-LINEAR-Dekode des gemittelten Modulcodes auf
-// XOR(pa). Liest die im Modul GELERNTE Trennung aus (ein lineares labeled-line-Relais) — wenn das
-// Modul XOR gelernt hat (4/4), liefert der Dekoder das saubere Bit [0,1,1,0]; sonst eben nicht.
+// Clean combiner: relays the MODULE DECISION (1 quantized bit per module)
+// instead of the distributed, ambiguous code. Isolates whether the wall is "depth" or
+// "XOR over distributed/degenerate codes". Then the combiner is again a
+// CLEAN 2-bit XOR (phase F) — on the decisions of the previous stage.
+// Clean module decision per pattern: offline LINEAR decode of the averaged module code onto
+// XOR(pa). Reads out the separation LEARNED in the module (a linear labeled-line relay) — if the
+// module has learned XOR (4/4), the decoder yields the clean bit [0,1,1,0]; otherwise it does not.
 static void module_bits(Network& g, int Mper, int Hg, int present, int rest, float on_hz, int bit[4]){
     std::vector<float> zG((size_t)2*2*Mper,0.0f);
     std::vector<std::vector<double>> code(4, std::vector<double>(Hg,0.0));
@@ -2503,8 +2503,8 @@ static void pc_clean_train(const int bitA[4], const int bitB[4],
         std::vector<float> d(Hc,0.0f); for(int j=0;j<Hc;++j){float dd=0;for(int k=0;k<K;++k)dd+=B[(size_t)j*K+k]*e[k];d[j]=dd;}
         comb.apply_reward_vec(d); comb.normalize(); }
 }
-// Primaer-Mass = BEHAVIORAL (trainierter Kombinierer-Readout rc ueber alle 16 Kombis) —
-// nicht overfitting-anfaellig wie ein Probe ueber 16 Punkte in Hc Dimensionen.
+// Primary measure = BEHAVIORAL (trained combiner readout rc over all 16 combos) —
+// not overfitting-prone like a probe over 16 points in Hc dimensions.
 static int pc_clean_measure(const int bitA[4], const int bitB[4], Network& comb, LinReadout& rc,
                             int Mper, int Hc, int present, int rest, float on_hz, int& sep_out){
     std::vector<float> zC((size_t)2*2*Mper,0.0f);
@@ -2525,20 +2525,20 @@ static int pc_clean_measure(const int bitA[4], const int bitB[4], Network& comb,
     sep_out=sc; return beh;
 }
 static int run_phasePc() {
-    // EXAKTE Phase-F-XOR-Config repliziert: 16 aktiv/Bit (Mper=16 -> 64 Dim), w_norm=0.2*N,
-    // v_thresh=0.5, present=60, rest=10 — das robuste XOR-Rezept aus Phase F, nicht das schwaeche
-    // Pc-Setup. Test: loest der Kombinierer mit Orakel-Relais jetzt 2-Bit-XOR robust?
+    // EXACT phase-F XOR config replicated: 16 active/bit (Mper=16 -> 64 dim), w_norm=0.2*N,
+    // v_thresh=0.5, present=60, rest=10 — the robust XOR recipe from phase F, not the weaker
+    // Pc setup. Test: does the combiner with oracle relay now solve 2-bit XOR robustly?
     const int Mper=16, Hg=16, H2=16, present=60, rest=10, K=2;
     const float on_hz=150.0f, lr_h=0.04f, lr_o=0.2f; int Dg=2*2*Mper;
     auto build_g = [&](){ NetParams np; np.n_pre=Dg; np.n_post=Hg;
         np.w_inh=0.0f; np.w_norm=0.2f*Dg; np.lif.v_thresh=0.5f; np.lif.theta_plus=0.0f;
         np.stdp.a_plus=0.02f; np.stdp.a_minus=0.015f; np.stdp.w_max=1.0f; return np; };
 
-    std::printf("=== Phase Pc: KOMPOSITIONELLE Tiefe — Paritaet-4 = XOR(XOR(b0,b1),XOR(b2,b3)) ===\n");
-    std::printf("Struktur geliefert (wie Achsen-Entwirren beim Sehen): zwei XOR-Module + Kombinierer.\n");
-    std::printf("Mass = Trennbarkeit (Offline-Perzeptron). Monolithische 2. Schicht (Phase P): 6/16.\n\n");
+    std::printf("=== Phase Pc: COMPOSITIONAL depth — parity-4 = XOR(XOR(b0,b1),XOR(b2,b3)) ===\n");
+    std::printf("Structure supplied (like axis disentangling in vision): two XOR modules + combiner.\n");
+    std::printf("Measure = separability (offline perceptron). Monolithic 2nd layer (phase P): 6/16.\n\n");
 
-    // Zwei XOR-Module: A auf {b0,b1}, B auf {b2,b3} — je ein loesbares 2-Bit-XOR.
+    // two XOR modules: A on {b0,b1}, B on {b2,b3} — each a solvable 2-bit XOR.
     Network gA(build_g()); gA.set_weights(init_weights(Hg,Dg,0.1f,0.2f,11u)); gA.normalize();
     Network gB(build_g()); gB.set_weights(init_weights(Hg,Dg,0.1f,0.2f,29u)); gB.normalize();
     LinReadout rA(K,Hg), rB(K,Hg);
@@ -2547,20 +2547,20 @@ static int run_phasePc() {
     std::vector<double> aA,aB;
     int sA=p_measure(gA,2,Mper,Hg,present,rest,on_hz,aA);
     int sB=p_measure(gB,2,Mper,Hg,present,rest,on_hz,aB);
-    std::printf("  Modul A (XOR b0,b1): %d/4    Modul B (XOR b2,b3): %d/4\n", sA, sB);
+    std::printf("  Module A (XOR b0,b1): %d/4    Module B (XOR b2,b3): %d/4\n", sA, sB);
 
-    // Spikender Kombinierer ueber [codeA | codeB] (Anti-Hunger: niedrige Schwelle, kraeftig).
+    // spiking combiner over [codeA | codeB] (anti-starvation: low threshold, strong).
     NetParams cp; cp.n_pre=2*Hg; cp.n_post=H2; cp.w_inh=0.0f; cp.w_norm=0.6f*(2*Hg);
     cp.lif.v_thresh=0.4f; cp.stdp.a_plus=0.02f; cp.stdp.a_minus=0.015f; cp.stdp.w_max=1.0f;
     Network comb(cp); comb.set_weights(init_weights(H2,2*Hg,0.1f,0.2f,7u)); comb.normalize();
     LinReadout rc(K,H2);
     pc_train(gA,gB,comb,rc,Mper,Hg,H2,present,rest,on_hz,7000,lr_h,lr_o);
     int sc=pc_measure(gA,gB,comb,Mper,Hg,H2,present,rest,on_hz);
-    std::printf("  Kombinierer A) ueber VERTEILTEN Code [codeA|codeB]: %d/16\n", sc);
+    std::printf("  Combiner A) over DISTRIBUTED code [codeA|codeB]: %d/16\n", sc);
 
-    // Variante B: sauberer 1-Bit-Relais via POPULATIONSKODIERung. Ein einzelnes Modul ist nur
-    // marginal XOR-separierbar (Relais-Bit unzuverlaessig); ein ENSEMBLE unabhaengiger XOR-Module
-    // + Mehrheitsentscheid je Muster liefert ein robustes, sauberes Bit ("viele Neuronen").
+    // variant B: clean 1-bit relay via POPULATION CODING. A single module is only
+    // marginally XOR-separable (relay bit unreliable); an ENSEMBLE of independent XOR modules
+    // + majority vote per pattern yields a robust, clean bit ("many neurons").
     auto relay_bits = [&](unsigned seedbase, int bit[4]){
         const int ENS=3; int votes[4]={0,0,0,0};
         for(int m=0;m<ENS;++m){
@@ -2574,49 +2574,49 @@ static int run_phasePc() {
     int bitA[4], bitB[4];
     relay_bits(101u,bitA);
     relay_bits(202u,bitB);
-    std::printf("  Modul-Relais (Ensemble-Mehrheit) A=[%d%d%d%d] B=[%d%d%d%d] (Soll [0110])\n",
+    std::printf("  Module relay (ensemble majority) A=[%d%d%d%d] B=[%d%d%d%d] (target [0110])\n",
                 bitA[0],bitA[1],bitA[2],bitA[3], bitB[0],bitB[1],bitB[2],bitB[3]);
     Network comb2(build_g()); comb2.set_weights(init_weights(Hg,Dg,0.1f,0.2f,13u)); comb2.normalize();
     LinReadout rc2(K,Hg);
     pc_clean_train(bitA,bitB,comb2,rc2,Mper,Hg,present,rest,on_hz,6000,lr_h,lr_o);
     int sepB=0; int sc2=pc_clean_measure(bitA,bitB,comb2,rc2,Mper,Hg,present,rest,on_hz,sepB);
-    std::printf("  Kombinierer B) ueber saubere MODUL-ENTSCHEIDUNG: %d/16 behavioral (Separierb. %d/16)\n",
+    std::printf("  Combiner B) over clean MODULE DECISION: %d/16 behavioral (separability %d/16)\n",
                 sc2, sepB);
 
-    // KONTROLLE C: ORAKEL-Relais (echte Sub-XOR-Bits [0110]/[0110], NICHT gelernt) -> isoliert,
-    // ob der Kombinierer ALLEIN XOR robust kann (trennt 'Relais unzuverlaessig' von 'Komb. kann kein XOR').
+    // CONTROL C: ORACLE relay (true sub-XOR bits [0110]/[0110], NOT learned) -> isolates
+    // whether the combiner ALONE can do XOR robustly (separates 'relay unreliable' from 'combiner cannot do XOR').
     int oA[4]={0,1,1,0}, oB[4]={0,1,1,0};
     Network comb3(build_g()); comb3.set_weights(init_weights(Hg,Dg,0.1f,0.2f,17u)); comb3.normalize();
     LinReadout rc3(K,Hg);
     pc_clean_train(oA,oB,comb3,rc3,Mper,Hg,present,rest,on_hz,6000,lr_h,lr_o);
     int sepC=0; int sc3=pc_clean_measure(oA,oB,comb3,rc3,Mper,Hg,present,rest,on_hz,sepC);
-    std::printf("  Kontrolle C) ORAKEL-Relais [0110] (Komb. allein): %d/16 behavioral (Separierb. %d/16)\n\n",
+    std::printf("  Control C) ORACLE relay [0110] (combiner alone): %d/16 behavioral (separability %d/16)\n\n",
                 sc3, sepC);
 
     if (sc2>=14 || sepB>=14)
-        std::printf(">>> KOMPOSITIONELLE TIEFE LOEST PARITAET-4: der echte Pfad (gelernte XOR-Module ->\n"
-                    "    Ensemble-Relais -> spikender Kombinierer) erreicht B: %d/16 behavioral, %d/16\n"
-                    "    separierbar. Voraussetzung war die ROBUSTE Phase-F-XOR-Config (16 aktiv/Bit,\n"
-                    "    w_norm=0.2N, present=60); mit schwachem Eingang scheiterte es. Die Wand war NICHT\n"
-                    "    'Tiefe', sondern die ROBUSTHEIT der Basis-Operation — mit solidem XOR + sauberem\n"
-                    "    quantisiertem Relais STAPELT Komposition (Orakel-Kontrolle C separierb. %d/16).\n"
-                    "    Verteilter Code scheitert weiter (A %d/16): das Relais MUSS quantisiert sein.\n",
+        std::printf(">>> COMPOSITIONAL DEPTH SOLVES PARITY-4: the real path (learned XOR modules ->\n"
+                    "    ensemble relay -> spiking combiner) reaches B: %d/16 behavioral, %d/16\n"
+                    "    separable. The prerequisite was the ROBUST phase-F XOR config (16 active/bit,\n"
+                    "    w_norm=0.2N, present=60); with weak input it failed. The wall was NOT\n"
+                    "    'depth' but the ROBUSTNESS of the base operation — with solid XOR + a clean\n"
+                    "    quantized relay, composition STACKS (oracle control C separability %d/16).\n"
+                    "    Distributed code keeps failing (A %d/16): the relay MUST be quantized.\n",
                     sc2, sepB, sepC, sc);
     else
-        std::printf(">>> EHRLICH: auch mit Phase-F-Config traegt die Komposition nicht (B %d/16, sep %d/16,\n"
-                    "    Orakel C %d/16). Basis-XOR/Relais bleibt der Engpass.\n", sc2, sepB, sc3);
+        std::printf(">>> HONEST: even with phase-F config the composition does not carry (B %d/16, sep %d/16,\n"
+                    "    oracle C %d/16). Base XOR/relay remains the bottleneck.\n", sc2, sepB, sc3);
     return 0;
 }
 
-// ===== Phase S: GEERDETE SYMBOLE (Stufe 3) =================================
-// Ein diskretes inneres Token emergiert UNUEBERWACHT aus dem Sinnesstrom und macht eine
-// NICHTLINEARE Kategorie (Merkmal1 XOR Merkmal2 -> ANNAEHERN/MEIDEN) handlungsfaehig — die
-// Erdung der Pc-Lehre (quantisierter Inter-Areal-Relais). Ehrliche Metrik: M1 Emergenz+
-// Entsprechung (Reinheit/NMI, Labels nur zur Auswertung), M2 kausale Erdung via Ablation
-// (Symbol-Agent >> Roh-Agent ~ Zufalls-Token-Agent).
+// ===== Phase S: GROUNDED SYMBOLS (stage 3) =================================
+// A discrete inner token emerges UNSUPERVISED from the sensory stream and makes a
+// NONLINEAR category (feature1 XOR feature2 -> APPROACH/AVOID) actionable — the
+// grounding of the Pc lesson (quantized inter-area relay). Honest metric: M1 emergence+
+// correspondence (purity/NMI, labels for evaluation only), M2 causal grounding via ablation
+// (symbol agent >> raw agent ~ random-token agent).
 static double s_rnd(unsigned long long& s){ s=s*6364136223846793005ull+1442695040888963407ull;
     return (double)((s>>11)&0xFFFFFull)/(double)0x100000ull; }
-// Retina-Kodierung: 2 Merkmale, je Wert ueber einen Block aktiv (verrauscht). 4 Bloecke total.
+// Retina encoding: 2 features, each value active over one block (noisy). 4 blocks total.
 static std::vector<float> s_input(int f1,int f2,int B,float on_hz,unsigned long long& rng){
     int R=4*B; std::vector<float> r(R,0.0f);
     int on1=(f1?1:0), on2=2+(f2?1:0);
@@ -2624,16 +2624,16 @@ static std::vector<float> s_input(int f1,int f2,int B,float on_hz,unsigned long 
         for(int i=0;i<B;++i){ double p=act?0.85:0.12; if(s_rnd(rng)<p) r[(size_t)blk*B+i]=on_hz; } }
     return r;
 }
-// Entwirrte Merkmals-Gruppe: WTA-Areal ueber EIN Merkmal (dessen 2 Bloecke). Clustert nur 2
-// distinkte Moden (Block aktiv = Wert 0 vs 1) -> zuverlaessig (wie Ortszellen). v_thresh niedrig.
-// Habituation MIT Abklingen (tau_theta klein, per Memory): bricht das Monopol ("dead unit"), klingt
-// aber ab -> haengt im Betrieb nicht nach. v_thresh niedrig (1 Block = der Wert ist das Signal).
+// Disentangled feature group: WTA area over ONE feature (its 2 blocks). Clusters only 2
+// distinct modes (block active = value 0 vs 1) -> reliable (like place cells). v_thresh low.
+// Habituation WITH decay (tau_theta small, via memory): breaks the monopoly ("dead unit"), but
+// decays -> does not lag in operation. v_thresh low (1 block = the value is the signal).
 static NetParams s_grp_params(int half,int Sg){ NetParams np; np.n_pre=half; np.n_post=Sg;
     np.w_inh=0.4f; np.w_norm=0.6f*half; np.lif.v_thresh=0.15f;
     np.lif.theta_plus=0.025f; np.lif.tau_theta=1500.0f;
     np.stdp.a_plus=0.012f; np.stdp.a_minus=0.009f; np.stdp.w_max=1.0f; return np; }
-// Auslesen: theta vor jeder Praesentation nullen -> frischer, stabiler Gewinner (kein Rest-Fatigue);
-// Token = Zelle mit den meisten Spikes in den ersten Schritten (vor Ermuedung).
+// Readout: zero theta before each presentation -> a fresh, stable winner (no residual fatigue);
+// token = cell with the most spikes in the first steps (before fatigue).
 static int s_gwin(Network& g,const std::vector<float>& slice,int Sg,int window,const std::vector<float>& z){
     g.set_theta(std::vector<float>(Sg,0.0f));
     std::vector<long> c(Sg,0);
@@ -2641,24 +2641,24 @@ static int s_gwin(Network& g,const std::vector<float>& slice,int Sg,int window,c
     for(int s=0;s<3;++s) g.step_with_rates(z,false);
     int t=0; for(int j=1;j<Sg;++j) if(c[j]>c[t])t=j; return t;
 }
-// Gebundenes Token = (Gewinner g1, Gewinner g2) -> Index in [0, Sg*Sg). Die Merkmals-Detektoren
-// EMERGIEREN unueberwacht; die Bindung (Konjunktion) ist als quantisierter Index GELIEFERT — wie
-// die Paarung in Pc / die x/y-Achsen beim Sehen. Die XOR-Nichtlinearitaet macht der Motor.
+// Bound token = (winner g1, winner g2) -> index in [0, Sg*Sg). The feature detectors
+// EMERGE unsupervised; the binding (conjunction) is SUPPLIED as a quantized index — like
+// the pairing in Pc / the x/y axes in vision. The XOR nonlinearity is done by the motor.
 static int s_token2(Network& g1,Network& g2,const std::vector<float>& raw,int B,int Sg,int window,
                     const std::vector<float>& zh){
     std::vector<float> s1(raw.begin(), raw.begin()+2*B), s2(raw.begin()+2*B, raw.end());
     return s_gwin(g1,s1,Sg,window,zh)*Sg + s_gwin(g2,s2,Sg,window,zh);
 }
-// Ein Agent (mode 0=Symbol-Token, 1=rohe Retina, 2=Zufalls-Token): trainiert Motor per R-STDP
-// auf ANNAEHERN(0)/MEIDEN(1) = (f1^f2), liefert Korrekt-Aktionsrate im Eval.
+// One agent (mode 0=symbol token, 1=raw retina, 2=random token): trains motor by R-STDP
+// on APPROACH(0)/AVOID(1) = (f1^f2), returns correct-action rate in the eval.
 static double s_run_agent(int mode,Network& g1,Network& g2,int B,int Sg,int window,int present,float on_hz,
                           int n_train,int n_eval,unsigned long long seed){
     int R=4*B, ST=Sg*Sg; int dim=(mode==1)?R:ST;
-    LinReadout rd(2,dim);                       // raten-basierter Delta-Readout (statt WTA-Pathologie)
+    LinReadout rd(2,dim);                       // rate-based delta readout (instead of WTA pathology)
     std::vector<float> zh(2*B,0.0f);
     auto build_in=[&](int f1,int f2,unsigned long long& rng)->std::vector<float>{
         auto raw=s_input(f1,f2,B,on_hz,rng);
-        if(mode==1) return raw;                 // Roh: linearer Readout ueber Retina -> XOR unloesbar
+        if(mode==1) return raw;                 // raw: linear readout over retina -> XOR unsolvable
         int tok=(mode==2)?(int)(s_rnd(rng)*ST)%ST : s_token2(g1,g2,raw,B,Sg,window,zh);
         std::vector<float> oneh((size_t)ST,0.0f); oneh[tok]=1.0f; return oneh; };
     unsigned long long rng=seed;
@@ -2672,11 +2672,11 @@ static double s_run_agent(int mode,Network& g1,Network& g2,int B,int Sg,int wind
 static int run_phaseS(){
     const int B=8, R=4*B, Sg=4, ST=Sg*Sg, window=20, present=20;
     const float on_hz=150.0f;
-    std::printf("=== Phase S: GEERDETE SYMBOLE (Stufe 3) ===\n");
-    std::printf("Kategorie = Merkmal1 XOR Merkmal2 (nichtlinear). Symbol = gebundenes Token entwirrter Merkmale.\n");
-    std::printf("Metrik: M1 Emergenz+Entsprechung (Reinheit/NMI), M2 kausale Erdung (Ablation+Zufallskontrolle).\n\n");
+    std::printf("=== Phase S: GROUNDED SYMBOLS (stage 3) ===\n");
+    std::printf("Category = feature1 XOR feature2 (nonlinear). Symbol = bound token of disentangled features.\n");
+    std::printf("Metric: M1 emergence+correspondence (purity/NMI), M2 causal grounding (ablation+random control).\n\n");
 
-    // Zwei Merkmals-Gruppen UNUEBERWACHT selbstorganisieren (je nur die 2 Bloecke ihres Merkmals).
+    // self-organize two feature groups UNSUPERVISED (each only the 2 blocks of its feature).
     Network g1(s_grp_params(2*B,Sg)), g2(s_grp_params(2*B,Sg));
     g1.set_weights(init_weights(Sg,2*B,0.1f,0.2f)); g1.normalize();
     g2.set_weights(init_weights(Sg,2*B,0.1f,0.2f,777u)); g2.normalize();
@@ -2690,7 +2690,7 @@ static int run_phaseS(){
         for(int s=0;s<3;++s){ g1.step_with_rates(zh,false); g2.step_with_rates(zh,false); } }
     g1.set_theta(std::vector<float>(Sg,0.0f)); g2.set_theta(std::vector<float>(Sg,0.0f));
 
-    // M1: Konfusion Token x Kombi (Labels NUR zur Auswertung) + Pro-Gruppe-Diagnose (g1->f1, g2->f2).
+    // M1: confusion token x combo (labels ONLY for evaluation) + per-group diagnostic (g1->f1, g2->f2).
     const int neval=800; std::vector<std::vector<long>> conf(ST, std::vector<long>(4,0));
     unsigned long long er=0xE7A1ull; std::vector<long> tokuse(ST,0);
     std::vector<std::vector<long>> c1(Sg,std::vector<long>(2,0)), c2(Sg,std::vector<long>(2,0));
@@ -2701,7 +2701,7 @@ static int run_phaseS(){
         c1[w1][f1]++; c2[w2][f2]++;
         int tok=w1*Sg+w2; conf[tok][f1+2*f2]++; tokuse[tok]++; }
     auto gpure=[&](std::vector<std::vector<long>>& c){ double p=0; for(int j=0;j<Sg;++j){ long m=std::max(c[j][0],c[j][1]); p+=m; } return p/neval; };
-    std::printf("Diagnose: g1->f1 Reinheit=%.2f, g2->f2 Reinheit=%.2f\n", gpure(c1), gpure(c2));
+    std::printf("Diagnostic: g1->f1 purity=%.2f, g2->f2 purity=%.2f\n", gpure(c1), gpure(c2));
     long tot=neval; double pure=0; int used=0;
     for(int j=0;j<ST;++j){ if(tokuse[j]==0) continue; ++used; long mx=0; for(int c=0;c<4;++c) mx=std::max(mx,conf[j][c]); pure+=mx; }
     pure/=tot;
@@ -2711,44 +2711,44 @@ static int run_phaseS(){
         for(int c=0;c<4;++c){ if(conf[j][c]==0) continue; double pjc=(double)conf[j][c]/tot;
             I+=pjc*std::log(pjc/(pt*pc[c])); } }
     double nmi = (Hc>0)? I/Hc : 0.0;
-    std::printf("M1: aktive Token=%d/%d, Reinheit(Token->Kombi)=%.2f, NMI(Token;Kombi)=%.2f\n",
+    std::printf("M1: active tokens=%d/%d, purity(token->combo)=%.2f, NMI(token;combo)=%.2f\n",
                 used, ST, pure, nmi);
 
-    // M2: drei Agenten, gleiche Trial-Sequenz (gleicher Seed) -> faire Ablation.
+    // M2: three agents, same trial sequence (same seed) -> fair ablation.
     double a_sym = s_run_agent(0,g1,g2,B,Sg,window,present,on_hz,5000,800,0xA6E27ull);
     double a_raw = s_run_agent(1,g1,g2,B,Sg,window,present,on_hz,5000,800,0xA6E27ull);
     double a_shf = s_run_agent(2,g1,g2,B,Sg,window,present,on_hz,5000,800,0xA6E27ull);
-    std::printf("M2: Korrekt-Aktionsrate  Symbol=%.2f  Roh(linear)=%.2f  Zufalls-Token=%.2f\n\n",
+    std::printf("M2: correct-action rate  symbol=%.2f  raw(linear)=%.2f  random-token=%.2f\n\n",
                 a_sym, a_raw, a_shf);
 
     bool m1 = (pure>=0.80 && nmi>=0.50);
     bool m2 = (a_sym>=0.85 && a_raw<=0.65 && a_shf<=0.65);
     if(m1 && m2)
-        std::printf(">>> BESTANDEN: geerdetes Symbol. Unueberwacht emergiert (Reinheit %.2f, NMI %.2f),\n"
-                    "    und es ERDET Verhalten: Symbol-Agent %.2f >> Roh %.2f ~ Zufall %.2f. Das Token\n"
-                    "    macht die nichtlineare Kategorie handlungsfaehig — nicht bloss ein Extra-Eingang.\n",
+        std::printf(">>> PASSED: grounded symbol. Emerged unsupervised (purity %.2f, NMI %.2f),\n"
+                    "    and it GROUNDS behavior: symbol agent %.2f >> raw %.2f ~ random %.2f. The token\n"
+                    "    makes the nonlinear category actionable — not just an extra input.\n",
                     pure, nmi, a_sym, a_raw, a_shf);
     else
-        std::printf(">>> NICHT bestanden (M1=%d, M2=%d). Ehrlich: %s%s\n", (int)m1, (int)m2,
-                    m1?"":"Emergenz/Entsprechung zu schwach. ",
-                    m2?"":"keine/zu schwache kausale Erdung (Symbol nicht > Roh/Zufall).");
+        std::printf(">>> NOT passed (M1=%d, M2=%d). Honest: %s%s\n", (int)m1, (int)m2,
+                    m1?"":"emergence/correspondence too weak. ",
+                    m2?"":"no/too weak causal grounding (symbol not > raw/random).");
     return 0;
 }
 
-// ===== Phase T: SEQUENZEN (Stufe 4) ========================================
-// go = (s2 == Nachfolger(s1)) im Zyklus A->B->C->A: haengt von BEIDEN Symbolen UND ihrer ORDNUNG
-// ab. Gedaechtnis (s1 halten, bis s2 kommt) + Ordnung sind noetig. Reuse der Phase-S-Symbolerkennung;
-// die Sequenz wird in ein GEORDNETES Token (tok1,tok2) gebunden (geliefertes Zeit-Slotting, wie das
-// Merkmals-Slotting in S). Ablationen: gedaechtnislos (nur s2) und Beutel (Symbole ohne Reihenfolge).
+// ===== Phase T: SEQUENCES (stage 4) ========================================
+// go = (s2 == successor(s1)) in the cycle A->B->C->A: depends on BOTH symbols AND their ORDER.
+// Memory (hold s1 until s2 comes) + order are needed. Reuse of the phase-S symbol recognition;
+// the sequence is bound into an ORDERED token (tok1,tok2) (supplied time slotting, like the
+// feature slotting in S). Ablations: memoryless (only s2) and bag (symbols without order).
 static std::vector<float> s_sym_input(int sym,int K,int B,float on_hz,unsigned long long& rng){
     int R=K*B; std::vector<float> r((size_t)R,0.0f);
     for(int blk=0;blk<K;++blk){ bool act=(blk==sym);
         for(int i=0;i<B;++i){ double p=act?0.85:0.06; if(s_rnd(rng)<p) r[(size_t)blk*B+i]=on_hz; } }
     return r;
 }
-// Token via REZEPTIVFELD-Match (argmax_j w_j . input): die Felder entstehen per Spiking-STDP
-// (emergent), das Auslesen ist ein deterministischer labeled-line-Template-Match — KEINE theta-
-// /Spiking-Instabilitaet im Fenster. Das knackt das >2-Moden-Clustering (s. Phase T).
+// Token via RECEPTIVE-FIELD match (argmax_j w_j . input): the fields arise by spiking STDP
+// (emergent), the readout is a deterministic labeled-line template match — NO theta/spiking
+// instability in the window. This cracks the >2-mode clustering (see phase T).
 static int s_gwin_w(const std::vector<float>& W,int Sg,int n_pre,const std::vector<float>& in){
     int best=0; double bv=-1e18;
     for(int j=0;j<Sg;++j){ double s=0; const float* wr=&W[(size_t)j*n_pre];
@@ -2756,28 +2756,28 @@ static int s_gwin_w(const std::vector<float>& W,int Sg,int n_pre,const std::vect
     return best;
 }
 static int run_phaseT(){
-    const int K=3, B=8, R=K*B, S=4*K, window=20; const float on_hz=150.0f;  // K=3 sauber; K>=4 offen
-    std::printf("=== Phase T: SEQUENZEN (Stufe 4) ===\n");
-    std::printf("go = (Symbol2 == Nachfolger(Symbol1)), Zyklus A->B->C->A — haengt von beiden Symbolen\n");
-    std::printf("UND der Reihenfolge ab. Token via Rezeptivfeld-Match (robust fuer >2 Moden).\n\n");
+    const int K=3, B=8, R=K*B, S=4*K, window=20; const float on_hz=150.0f;  // K=3 clean; K>=4 open
+    std::printf("=== Phase T: SEQUENCES (stage 4) ===\n");
+    std::printf("go = (symbol2 == successor(symbol1)), cycle A->B->C->A — depends on both symbols\n");
+    std::printf("AND the order. Token via receptive-field match (robust for >2 modes).\n\n");
 
-    // Symbol-Areal unueberwacht (Spiking-STDP+WTA+abklingende Habituation formt die Felder).
+    // symbol area unsupervised (spiking STDP+WTA+decaying habituation shapes the fields).
     Network sym(s_grp_params(R,S)); sym.set_weights(init_weights(S,R,0.1f,0.2f)); sym.normalize();
     std::vector<float> zR(R,0.0f); unsigned long long rng=0x7E9ull;
     for(int t=0;t<6000*K;++t){ int s=(int)(s_rnd(rng)*K)%K; auto in=s_sym_input(s,K,B,on_hz,rng);
         for(int w=0;w<window;++w) sym.step_with_rates(in,true); sym.normalize();
         for(int w=0;w<3;++w) sym.step_with_rates(zR,false); }
-    auto Wsym = sym.get_weights();                       // Auslesen ueber die gelernten Felder
+    auto Wsym = sym.get_weights();                       // readout over the learned fields
 
-    // Symbol-Reinheit (tok->Symbol) — Labels nur zur Auswertung.
+    // symbol purity (tok->symbol) — labels for evaluation only.
     std::vector<std::vector<long>> sc(S,std::vector<long>(K,0)); unsigned long long er=0xE7A1ull;
     for(int t=0;t<600;++t){ int s=(int)(s_rnd(er)*K)%K; auto in=s_sym_input(s,K,B,on_hz,er);
         sc[s_gwin_w(Wsym,S,R,in)][s]++; }
     double spur=0; for(int j=0;j<S;++j){ long m=0; for(int c=0;c<K;++c) m=std::max(m,sc[j][c]); spur+=m; }
-    spur/=600.0; std::printf("Symbol-Reinheit (tok->Symbol)=%.2f\n", spur);
+    spur/=600.0; std::printf("Symbol purity (tok->symbol)=%.2f\n", spur);
 
     auto tok=[&](int s,unsigned long long& r){ auto in=s_sym_input(s,K,B,on_hz,r); return s_gwin_w(Wsym,S,R,in); };
-    // mode 0=geordnet [tok1|tok2], 1=gedaechtnislos (nur tok2), 2=Beutel (tok1+tok2 ohne Reihenfolge)
+    // mode 0=ordered [tok1|tok2], 1=memoryless (only tok2), 2=bag (tok1+tok2 without order)
     auto run=[&](int mode,int n_train,int n_eval,unsigned long long seed)->double{
         int dim=(mode==0)?S*S:S; LinReadout rd(2,dim);
         auto build=[&](int s1,int s2,unsigned long long& r)->std::vector<float>{
@@ -2791,34 +2791,34 @@ static int run_phaseT(){
             auto in=build(s1,s2,r); if(rd.predict(in)==((s2==(s1+1)%K)?1:0))++ok; }
         return (double)ok/n_eval; };
     double a_seq=run(0,6000,900,0xA11ull), a_mem=run(1,6000,900,0xA11ull), a_bag=run(2,6000,900,0xA11ull);
-    std::printf("Korrektrate  Sequenz(geordnet)=%.2f  gedaechtnislos=%.2f  Beutel(ungeordnet)=%.2f\n\n",
+    std::printf("Correct rate  sequence(ordered)=%.2f  memoryless=%.2f  bag(unordered)=%.2f\n\n",
                 a_seq, a_mem, a_bag);
 
     bool pass = (spur>=0.90 && a_seq>=0.90 && (a_seq-a_mem)>=0.20 && (a_seq-a_bag)>=0.15);
     if(pass)
-        std::printf(">>> BESTANDEN: Sequenz-Repraesentation. Der geordnete Sequenz-Agent loest die Regel\n"
-                    "    (%.2f), waehrend gedaechtnislos (%.2f, nur s2) UND Beutel (%.2f, Symbole ohne\n"
-                    "    Reihenfolge) klar scheitern. Das Wesen nutzt BEIDE Symbole UND ihre ORDNUNG.\n",
+        std::printf(">>> PASSED: sequence representation. The ordered sequence agent solves the rule\n"
+                    "    (%.2f), while memoryless (%.2f, only s2) AND bag (%.2f, symbols without\n"
+                    "    order) clearly fail. The being uses BOTH symbols AND their ORDER.\n",
                     a_seq, a_mem, a_bag);
     else
-        std::printf(">>> NICHT bestanden (Symbol-Reinheit %.2f, Seq %.2f, Gedaechtnis-Luecke %.2f, Ordnungs-\n"
-                    "    Luecke %.2f). Ehrlich berichten.\n", spur, a_seq, a_seq-a_mem, a_seq-a_bag);
+        std::printf(">>> NOT passed (symbol purity %.2f, seq %.2f, memory gap %.2f, order\n"
+                    "    gap %.2f). Reporting honestly.\n", spur, a_seq, a_seq-a_mem, a_seq-a_bag);
     return 0;
 }
 
-// ===== Phase X: ZEITLICHE ERWARTUNG / ANTIZIPATION =========================
-// Ein Hinweis (A/B) beim Erscheinen des Futters sagt dessen WERT voraus (A=nahrhaft, B=giftig). Das
-// Futter ist erst nach einem Weg erreichbar -> der Hinweis liegt in der VERGANGENHEIT, die
-// Entscheidung in der GEGENWART; die Erscheinung bei Ankunft ist NICHT wertvorhersagend. Nur ein
-// Agent, der den Hinweis ueber die Zeit HAELT (Arbeitsgedaechtnis-Latch), entscheidet antizipativ
-// richtig. Cue-Symbol via Template-Readout (heute). Ablation: gedaechtnislos (sieht nur Gegenwart).
+// ===== Phase X: TEMPORAL EXPECTATION / ANTICIPATION =========================
+// A cue (A/B) at the appearance of the food predicts its VALUE (A=nutritious, B=toxic). The
+// food is only reachable after a path -> the cue lies in the PAST, the
+// decision in the PRESENT; the appearance on arrival is NOT value-predictive. Only an
+// agent that HOLDS the cue over time (working-memory latch) decides anticipatorily
+// correctly. Cue symbol via template readout (today). Ablation: memoryless (sees only the present).
 static int run_phaseX(){
     const int B=8, Kc=2, R=Kc*B, S=8, window=20; const float on_hz=150.0f;
-    std::printf("=== Phase X: ZEITLICHE ERWARTUNG (Antizipation) ===\n");
-    std::printf("Hinweis (Vergangenheit) sagt den Futterwert voraus; Erscheinung (Gegenwart) nicht.\n");
-    std::printf("Metrik: M1 Erwartungs-Agent hoch, M2 gedaechtnislos ~ Zufall (Gedaechtnis noetig).\n\n");
+    std::printf("=== Phase X: TEMPORAL EXPECTATION (anticipation) ===\n");
+    std::printf("Cue (past) predicts the food value; appearance (present) does not.\n");
+    std::printf("Metric: M1 expectation agent high, M2 memoryless ~ random (memory needed).\n\n");
 
-    // Hinweis-Symbol-Areal unueberwacht (Spiking-STDP), Auslesen via Template-Match.
+    // cue-symbol area unsupervised (spiking STDP), readout via template match.
     Network cue(s_grp_params(R,S)); cue.set_weights(init_weights(S,R,0.1f,0.2f)); cue.normalize();
     std::vector<float> zR(R,0.0f); unsigned long long rng=0xC0Eull;
     for(int t=0;t<12000;++t){ int s=(int)(s_rnd(rng)>0.5); auto in=s_sym_input(s,Kc,B,on_hz,rng);
@@ -2830,14 +2830,14 @@ static int run_phaseX(){
     for(int t=0;t<600;++t){ int s=(int)(s_rnd(er)>0.5); auto in=s_sym_input(s,Kc,B,on_hz,er);
         sc[s_gwin_w(Wc,S,R,in)][s]++; }
     double cpur=0; for(int j=0;j<S;++j){ long m=0; for(int c=0;c<Kc;++c) m=std::max(m,sc[j][c]); cpur+=m; }
-    cpur/=600.0; std::printf("Hinweis-Symbol-Reinheit=%.2f\n", cpur);
+    cpur/=600.0; std::printf("Cue-symbol purity=%.2f\n", cpur);
 
-    // mode 0 = Erwartung (haelt den vergangenen Hinweis), 1 = gedaechtnislos (nur gegenwaertige Erscheinung)
+    // mode 0 = expectation (holds the past cue), 1 = memoryless (only the present appearance)
     auto run=[&](int mode,int ntr,int nev,unsigned long long seed)->double{
         LinReadout val(2,S); unsigned long long r=seed;
         auto trial=[&](unsigned long long& rr,int& value)->std::vector<float>{
-            int cuet=(int)(s_rnd(rr)>0.5), appt=(int)(s_rnd(rr)>0.5);  // Hinweis und Erscheinung unabhaengig
-            value = cuet;                                             // nur der Hinweis sagt den Wert voraus
+            int cuet=(int)(s_rnd(rr)>0.5), appt=(int)(s_rnd(rr)>0.5);  // cue and appearance independent
+            value = cuet;                                             // only the cue predicts the value
             int use = (mode==0)? cuet : appt;
             int tok = s_gwin_w(Wc,S,R,s_sym_input(use,Kc,B,on_hz,rr));
             std::vector<float> oneh((size_t)S,0.0f); oneh[tok]=1.0f; return oneh; };
@@ -2846,33 +2846,33 @@ static int run_phaseX(){
         for(int t=0;t<nev;++t){ int v; auto in=trial(r,v); if(val.predict(in)==v)++ok; }
         return (double)ok/nev; };
     double mem=run(0,4000,800,0xA1ull), nomem=run(1,4000,800,0xA1ull);
-    std::printf("Korrektrate  Erwartung(haelt Hinweis)=%.2f  gedaechtnislos(nur Gegenwart)=%.2f\n\n",
+    std::printf("Correct rate  expectation(holds cue)=%.2f  memoryless(present only)=%.2f\n\n",
                 mem, nomem);
 
     bool pass = (cpur>=0.90 && mem>=0.85 && nomem<=0.65);
     if(pass)
-        std::printf(">>> BESTANDEN: zeitliche Erwartung. Der Erwartungs-Agent entscheidet antizipativ\n"
-                    "    richtig (%.2f), indem er den VERGANGENEN Hinweis haelt; gedaechtnislos bleibt bei\n"
-                    "    Zufall (%.2f), weil die Gegenwart nicht vorhersagt. Das Wesen handelt aus Vorhersage.\n",
+        std::printf(">>> PASSED: temporal expectation. The expectation agent decides anticipatorily\n"
+                    "    correctly (%.2f) by holding the PAST cue; memoryless stays at\n"
+                    "    random (%.2f), because the present does not predict. The being acts from prediction.\n",
                     mem, nomem);
     else
-        std::printf(">>> NICHT bestanden (Reinheit %.2f, Erwartung %.2f, gedaechtnislos %.2f). Ehrlich.\n",
+        std::printf(">>> NOT passed (purity %.2f, expectation %.2f, memoryless %.2f). Honest.\n",
                     cpur, mem, nomem);
     return 0;
 }
 
-// ===== --watch: dem lebenden Wesen in Echtzeit zuschauen ===================
-// PID-1-im-Container ignoriert SIGINT ohne eigenen Handler -> Ctrl+C wuerde verworfen. Daher
-// fangen wir SIGINT ab und beenden die Schleife sauber.
+// ===== --watch: watch the living being in real time ===================
+// PID-1-in-the-container ignores SIGINT without its own handler -> Ctrl+C would be discarded. So
+// we catch SIGINT and end the loop cleanly.
 static volatile std::sig_atomic_t g_stop = 0;
 static void w_on_sigint(int){ g_stop = 1; }
-// ANSI-Farben fuer das Terminal-Rendering.
+// ANSI colors for the terminal rendering.
 static const char *WC_RST="\033[0m", *WC_DIM="\033[2m", *WC_HDR="\033[1;36m",
                   *WC_BEING="\033[1;33m", *WC_FOOD="\033[1;32m", *WC_TOX="\033[1;35m",
                   *WC_HAZ="\033[1;31m";
 static void w_bar(float frac){ int n=(int)(frac*10+0.5f); if(n<0)n=0; if(n>10)n=10;
     std::printf("["); for(int i=0;i<10;++i) std::printf(i<n?"#":"-"); std::printf("]"); }
-// Momentaufnahme des Hirns fuer die Anzeige.
+// Snapshot of the brain for the display.
 struct BrainView { int dxr=0, dyr=0; long mcnt[4]={0,0,0,0}; bool hunting=false;
                    int action=-1, smell=-1, token=-1; float hunger=0.0f; bool hungry=false; };
 static void w_render2(const World& w,long step,long meals,float energy,float Emax,
@@ -2895,7 +2895,7 @@ static void w_render2(const World& w,long step,long meals,float energy,float Ema
     std::printf("\n   %sO%s %s   %s*%s food   %sx%s poison   %s!%s hazard    | %s\n",
                 WC_BEING, WC_RST, BEING_NAME, WC_FOOD, WC_RST, WC_TOX, WC_RST,
                 WC_HAZ, WC_RST, status);
-    // ---- Hirn sichtbar ----
+    // ---- brain visible ----
     const char* nm[4]={"N","E","S","W"};
     std::printf("\n   == Brain (firing neurons) ==\n");
     auto bx=axis_marginal(bv.dxr,w.W-1,2*w.W-1,1.0f);
@@ -2941,7 +2941,7 @@ static int run_watch(){
     float energy=Emax;
     LifeMeta lm=load_meta("being/life.txt");
 
-    // Gespeichertes Wesen SOFORT laden (kein Warten); sonst frisch geboren mit Fortschritt.
+    // load saved being IMMEDIATELY (no waiting); otherwise freshly born with progress.
     bool loaded = load_brain(sx,"being/sx.bin",Mx,RW) && load_brain(sy,"being/sy.bin",My,RH)
                && load_brain(motor,"being/motor.bin",A,Mx+My);
     if (loaded) {
@@ -2951,13 +2951,13 @@ static int run_watch(){
         std::printf("%s wakes up — age %ld steps, %ld meals so far. Watch it live!\n",
                     BEING_NAME, lm.age, lm.total_meals); std::fflush(stdout);
     } else {
-        lm = LifeMeta{};                                  // neue Biografie (alte Welt passt nicht mehr)
+        lm = LifeMeta{};                                  // new biography (old world no longer fits)
         std::printf("A new being is born: %s%s%s!\n  opening eyes ", WC_HDR, BEING_NAME, WC_RST);
         std::fflush(stdout);
         for(int c=0;c<10;++c){ pretrain_2axis(sx,sy,w,rng,RW,RH,A,present,on_hz,1200,food_timeout,zx,zy);
             std::printf("."); std::fflush(stdout); }
         std::printf("  learning to hunt "); std::fflush(stdout);
-        // Einfaches Vollwelt-Forage (12x10 deckt alle Offsets per Random-Spawn ab; s. run_live).
+        // simple full-world forage (12x10 covers all offsets via random spawn; see run_live).
         for(int c=0;c<14;++c){ forage_2axis(sx,sy,motor,w,rng,RW,RH,A,present,on_hz,1400,true,food_timeout,0.02f,zx,zy);
             std::printf("."); std::fflush(stdout); }
         obj.set_weights(init_weights(S_obj,R_obj,0.1f,0.2f)); obj.normalize();
@@ -2970,7 +2970,7 @@ static int run_watch(){
     }
     auto Wobj=obj.get_weights();
 
-    // Ortszell-Areal fuer Neugier (Habituation) + Gefahr-Gedaechtnis (wie --live).
+    // place-cell area for curiosity (habituation) + hazard memory (like --live).
     NetParams pp; pp.n_pre=C; pp.n_post=C; pp.w_inh=0.0f; pp.w_norm=0.0f;
     pp.lif.v_thresh=0.15f; pp.lif.theta_plus=0.5f; pp.lif.tau_theta=4000.0f;
     Network place(pp);
@@ -2980,9 +2980,9 @@ static int run_watch(){
     int ftype=0, cur_tok=0; long meals=0, step=0; int since=0;
 
     std::signal(SIGINT, w_on_sigint); std::signal(SIGTERM, w_on_sigint);
-    motor.set_rstdp_mode(true, 0.95f, 0.01f);            // es lernt WEITER, waehrend man zuschaut
+    motor.set_rstdp_mode(true, 0.95f, 0.01f);            // it keeps LEARNING while you watch
 
-    // Antizipatorisches Erscheinen: wittert den Typ; Giftiges wird kurz als 'x' gezeigt und gemieden.
+    // anticipatory appearance: smells the type; toxic ones are briefly shown as 'x' and avoided.
     auto spawn_food=[&](){
         for(int tries=0; tries<6 && !g_stop; ++tries){
             int ty=j_rng(rng,2); int fx,fy; do{fx=j_rng(rng,W);fy=j_rng(rng,H);}
@@ -3007,7 +3007,7 @@ static int run_watch(){
     for(step=0; !g_stop; ++step){
         float hunger=1.0f-energy/Emax; if(hunger<0)hunger=0; bool hungry=hunger>0.5f;
         int action; const char* mode; std::vector<long> mcnt(A,0);
-        if(hungry){                                          // JAGEN (Motor lernt per R-STDP weiter)
+        if(hungry){                                          // HUNTING (motor keeps learning by R-STDP)
             float sal=floor+(1.0f-floor)*hunger;
             auto xin=axis_marginal(w.fx-w.px,w.W-1,RW,on_hz); auto yin=axis_marginal(w.fy-w.py,w.H-1,RH,on_hz);
             for(auto&v:xin)v*=sal; for(auto&v:yin)v*=sal;
@@ -3017,19 +3017,19 @@ static int run_watch(){
                 auto sp=motor.post_spikes(); for(int a=0;a<A;++a)mcnt[a]+=sp[a]; }
             action=0; for(int a=1;a<A;++a) if(mcnt[a]>mcnt[action])action=a;
             mode="hungry — hunting food  >";
-        } else {                                             // NEUGIER
+        } else {                                             // CURIOSITY
             auto theta=place.get_theta(); float best=-1e9f; int ba=-1;
             for(int a=0;a<A;++a){ int tx=w.px+dx[a],ty=w.py+dy[a]; if(tx<0||tx>=W||ty<0||ty>=H)continue;
                 int cell=ty*W+tx; if(haz_known[(size_t)cell])continue; float nov=-theta[cell]; if(nov>best){best=nov;ba=a;} }
             action=(ba<0||j_rng(rng,12)==0)?j_rng(rng,A):ba;
             mode="sated — exploring out of curiosity";
         }
-        { int tx=w.px+dx[action],ty=w.py+dy[action];                       // Gefahr-Reflex
+        { int tx=w.px+dx[action],ty=w.py+dy[action];                       // hazard reflex
           if(tx>=0&&tx<W&&ty>=0&&ty<H&&haz_known[(size_t)ty*W+tx]){
             for(int a=0;a<A;++a){int nx=w.px+dx[a],ny=w.py+dy[a]; if(nx>=0&&nx<W&&ny>=0&&ny<H&&!haz_known[(size_t)ny*W+nx]){action=a;break;}}}}
         int od=j_manhattan(w); j_move(w,action); int nd=j_manhattan(w);
         int cur=w.py*W+w.px; bool ate=(w.px==w.fx&&w.py==w.fy);
-        if(hungry){                                          // Motor lernt nur beim Jagen
+        if(hungry){                                          // motor learns only while hunting
             motor.apply_reward((nd<od)?1.0f:-1.0f); motor.normalize();
             for(int s=0;s<3;++s){ sx.step_with_rates(zx,false); sy.step_with_rates(zy,false);
                 motor.step_with_pre_spikes(cat_spikes(sx.post_spikes(),sy.post_spikes()),false); }
@@ -3037,7 +3037,7 @@ static int run_watch(){
         habituate(cur); energy-=metab;
         const char* status=mode;
         if(on_haz(w.px,w.py)){ energy-=haz_cost; haz_known[(size_t)cur]=1; status="OUCH! hazard — memorized, will avoid it"; }
-        if(ate){                                             // Wert AUS DER KONSEQUENZ lernen
+        if(ate){                                             // learn the value FROM THE CONSEQUENCE
             std::vector<float> oneh((size_t)S_obj,0.0f); oneh[cur_tok]=1.0f;
             val.train(oneh,(ftype==0)?0:1,0.2f);
             if(ftype==0){ energy+=restore; if(energy>Emax)energy=Emax; ++meals;
@@ -3052,7 +3052,7 @@ static int run_watch(){
         if(ate){ spawn_food(); since=0; } else if(++since>food_timeout){ spawn_food(); since=0; }
         if(energy<=0.0f) energy=Emax*0.5f;
     }
-    // Die Watch-Session ist Teil von Axos EINEM Leben: alles sichern.
+    // the watch session is part of Axo's ONE life: save everything.
     lm.age+=step; lm.total_meals+=meals; ++lm.sessions; lm.energy=energy;
     std::filesystem::create_directories("being");
     write_weights("being/sx.bin", sx.get_weights(), Mx, RW);
@@ -3068,60 +3068,60 @@ static int run_watch(){
 
 
 int main(int argc, char** argv) {
-    // --watch: dem lebenden Wesen zuschauen
+    // --watch: watch the living being
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--watch") == 0) return run_watch();
-    // Sonderbehandlung für --phase T (Sequenzen, Stufe 4)
+    // special handling for --phase T (sequences, stage 4)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "T") == 0) return run_phaseT();
-    // Sonderbehandlung für --phase X (zeitliche Erwartung / Antizipation)
+    // special handling for --phase X (temporal expectation / anticipation)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "X") == 0) return run_phaseX();
-    // Sonderbehandlung für --phase S (geerdete Symbole, Stufe 3)
+    // special handling for --phase S (grounded symbols, stage 3)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "S") == 0) return run_phaseS();
-    // Sonderbehandlung für --phase P (Paritaet: behavioral vs Separierbarkeit)
+    // special handling for --phase P (parity: behavioral vs separability)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "P") == 0) return run_phaseP();
-    // Sonderbehandlung für --phase Pc (kompositionelle Tiefe)
+    // special handling for --phase Pc (compositional depth)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "Pc") == 0) return run_phasePc();
 
-    // Sonderbehandlung für --phase M (Neugier + Weltmodell, Stufe 2)
+    // special handling for --phase M (curiosity + world model, stage 2)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "M") == 0) return run_phaseM();
 
-    // Sonderbehandlung für --phase L (innere Triebe)
+    // special handling for --phase L (inner drives)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "L") == 0) return run_phaseL();
 
-    // --live : eine Lebensphase des persistenten Wesens (Stufe 0)
+    // --live : one life phase of the persistent being (stage 0)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--live") == 0) return run_live();
 
-    // Sonderbehandlung für --phase K (Sehen entwirrt, Stufe 1)
+    // special handling for --phase K (vision disentangled, stage 1)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "K") == 0) return run_phaseK();
 
-    // Sonderbehandlung für --phase J (verkörpertes Hirn, 2D-Leben)
+    // special handling for --phase J (embodied brain, 2D life)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "J") == 0) return run_phaseJ();
 
-    // Sonderbehandlung für --phase I (kontinuierliches Lernen / Wissen erweitern)
+    // special handling for --phase I (continual learning / expand knowledge)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "I") == 0) return run_phaseI();
 
-    // Sonderbehandlung für --phase G / G-probe (MNIST tiefes FA-Lernen)
+    // special handling for --phase G / G-probe (MNIST deep FA learning)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "G-probe") == 0) return run_phaseG_probe();
@@ -3129,7 +3129,7 @@ int main(int argc, char** argv) {
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "G") == 0) return run_phaseG();
 
-    // Sonderbehandlung für --phase F-sweep / F-probe (Diagnose)
+    // special handling for --phase F-sweep / F-probe (diagnostics)
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "F-sweep") == 0) return run_phaseF_sweep();
@@ -3137,12 +3137,12 @@ int main(int argc, char** argv) {
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "F-probe") == 0) return run_phaseF_probe();
 
-    // Sonderbehandlung für --phase F
+    // special handling for --phase F
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "F") == 0) return run_phaseF();
 
-    // Sonderbehandlung für --phase E
+    // special handling for --phase E
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "E-diag") == 0) return run_phaseE_diag();
@@ -3151,32 +3151,32 @@ int main(int argc, char** argv) {
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "E") == 0) return run_phaseE();
 
-    // Sonderbehandlung für --phase D
+    // special handling for --phase D
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "D") == 0) return run_phaseD();
 
-    // Sonderbehandlung für --phase B
+    // special handling for --phase B
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "B") == 0) return run_phaseB();
 
-    // Sonderbehandlung für --phase A
+    // special handling for --phase A
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "A") == 0) return run_phaseA();
 
-    // Sonderbehandlung für --phase C
+    // special handling for --phase C
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "C") == 0) return run_phaseC();
 
-    // Sonderbehandlung für --phase 3-check
+    // special handling for --phase 3-check
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "3-check") == 0) return run_phase3_check();
 
-    // Sonderbehandlung für --phase 3-eval
+    // special handling for --phase 3-eval
     for (int a = 1; a < argc; ++a)
         if (std::strcmp(argv[a], "--phase") == 0 && a + 1 < argc &&
             std::strcmp(argv[a + 1], "3-eval") == 0) return run_phase3_eval();

@@ -1,42 +1,42 @@
-# Selbstorganisation (Phase C) — Implementierungsplan
+# Self-organization (Phase C) — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax.
 
-**Goal:** Beweisen, dass das SNN aus einem Strom von K festen synthetischen Mustern von selbst Neuronen-Selektivität bildet, gemessen objektiv über eine Antwortmatrix (Ziel: patterns_covered = 6/6, mean_selectivity > 0.5).
+**Goal:** Prove that the SNN forms neuron selectivity on its own from a stream of K fixed synthetic patterns, measured objectively via a response matrix (target: patterns_covered = 6/6, mean_selectivity > 0.5).
 
-**Architecture:** Wiederverwendung des unveränderten SNN-Kerns. Neu: ein Muster-Generator/Encoder (host), ein reiner Selektivitäts-Analyzer (host, testbar), ein Experiment-Treiber `--phase C` (Training auf zufällig gewählten Mustern → Analyse → Report). Klein (N=64→M=12), Läufe in Sekunden.
+**Architecture:** Reuse of the unchanged SNN core. New: a pattern generator/encoder (host), a pure selectivity analyzer (host, testable), an experiment driver `--phase C` (training on randomly chosen patterns → analysis → report). Small (N=64→M=12), runs in seconds.
 
-**Tech Stack:** C++23/CUDA (bestehend), CMake/CTest, Docker `build`/`viz` Services. Tests via `tests/check.h`.
+**Tech Stack:** C++23/CUDA (existing), CMake/CTest, Docker `build`/`viz` services. Tests via `tests/check.h`.
 
-**Konventionen (bestehend):** Zeit ms, Raten Hz. `W` row-major `[n_post][n_pre]`. Antwortmatrix `responses` row-major `[M][K]`, Index `m*K + k`. Kernel-Block 256.
+**Conventions (existing):** Time ms, rates Hz. `W` row-major `[n_post][n_pre]`. Response matrix `responses` row-major `[M][K]`, index `m*K + k`. Kernel block 256.
 
 ---
 
-## Dateistruktur (neu/geändert)
+## File structure (new/changed)
 
 ```
-src/patterns.h / patterns.cpp        # K feste Muster + Muster->Raten (host)
-src/selectivity.h / selectivity.cpp  # Antwortmatrix -> Kennzahlen (host, rein)
+src/patterns.h / patterns.cpp        # K fixed patterns + pattern->rates (host)
+src/selectivity.h / selectivity.cpp  # response matrix -> metrics (host, pure)
 src/main.cu                          # + run_phaseC(), CLI --phase C
-tests/test_patterns.cu               # Muster-Eigenschaften
-tests/test_selectivity.cu            # Kennzahl-Logik
-viz/plot_selectivity.py              # optionale Heatmap
-CMakeLists.txt                       # patterns.cpp/selectivity.cpp + 2 Tests
+tests/test_patterns.cu               # pattern properties
+tests/test_selectivity.cu            # metric logic
+viz/plot_selectivity.py              # optional heatmap
+CMakeLists.txt                       # patterns.cpp/selectivity.cpp + 2 tests
 ```
 
 ---
 
-### Task C.1: Muster-Modul
+### Task C.1: Pattern module
 
 **Files:**
 - Create: `src/patterns.h`, `src/patterns.cpp`, `tests/test_patterns.cu`
 - Modify: `CMakeLists.txt`
 
-- [ ] **Step 1: CMakeLists.txt erweitern (nur patterns)**
+- [ ] **Step 1: Extend CMakeLists.txt (patterns only)**
 
-In `target_sources(cllm_core PRIVATE ...)` die Zeile `src/patterns.cpp` ergänzen. Im Test-`foreach(... )` die Liste auf `test_neuron test_encoder test_synapse test_network test_patterns` erweitern. (selectivity.cpp/test_selectivity NICHT hier eintragen — sonst bricht CMake beim Configure ab, weil die Datei noch nicht existiert; das macht C.2.)
+In `target_sources(cllm_core PRIVATE ...)`, add the line `src/patterns.cpp`. In the test `foreach(... )`, extend the list to `test_neuron test_encoder test_synapse test_network test_patterns`. (Do NOT enter selectivity.cpp/test_selectivity here — otherwise CMake aborts at configure time because the file does not exist yet; C.2 does that.)
 
-- [ ] **Step 2: Failing test schreiben**
+- [ ] **Step 2: Write a failing test**
 
 `tests/test_patterns.cu`:
 
@@ -48,13 +48,13 @@ int main() {
     PatternSet ps = make_patterns(64, 6);
     CHECK(ps.n == 64);
     CHECK(ps.k == 6);
-    // jedes Neuron gehört zu genau einem Muster
+    // each neuron belongs to exactly one pattern
     for (int i = 0; i < 64; ++i) {
         int cnt = 0;
         for (int m = 0; m < 6; ++m) cnt += ps.active[(size_t)m * 64 + i];
         CHECK(cnt == 1);
     }
-    // jedes Muster hat >=1 aktives Neuron; Summe aller aktiven == n
+    // each pattern has >=1 active neuron; sum of all active == n
     long total = 0;
     for (int m = 0; m < 6; ++m) {
         int a = 0;
@@ -63,7 +63,7 @@ int main() {
         total += a;
     }
     CHECK(total == 64);
-    // pattern_to_rates: aktiv -> on_hz, sonst off_hz
+    // pattern_to_rates: active -> on_hz, otherwise off_hz
     auto r = pattern_to_rates(ps, 0, 60.0f, 0.0f);
     CHECK((int)r.size() == 64);
     for (int i = 0; i < 64; ++i) {
@@ -74,12 +74,12 @@ int main() {
 }
 ```
 
-- [ ] **Step 3: Test schlägt fehl (kein patterns.h)**
+- [ ] **Step 3: Test fails (no patterns.h)**
 
 Run: `docker compose run --rm build bash -c "cmake -S . -B build -G Ninja && cmake --build build --target test_patterns"`
-Expected: Compile-Fehler.
+Expected: compile error.
 
-- [ ] **Step 4: patterns.h + patterns.cpp schreiben**
+- [ ] **Step 4: Write patterns.h + patterns.cpp**
 
 `src/patterns.h`:
 
@@ -87,17 +87,17 @@ Expected: Compile-Fehler.
 #pragma once
 #include <vector>
 
-// K feste binäre Muster über N Eingabeneuronen.
+// K fixed binary patterns over N input neurons.
 struct PatternSet {
-    int n = 0;                          // Eingabeneuronen
-    int k = 0;                          // Anzahl Muster
-    std::vector<unsigned char> active;  // k*n: active[m*n + i] = 1 wenn Neuron i in Muster m
+    int n = 0;                          // input neurons
+    int k = 0;                          // number of patterns
+    std::vector<unsigned char> active;  // k*n: active[m*n + i] = 1 if neuron i is in pattern m
 };
 
-// K disjunkte Blockmuster: Neuron i gehört zu Muster (i*k/n).
+// K disjoint block patterns: neuron i belongs to pattern (i*k/n).
 PatternSet make_patterns(int n, int k);
 
-// Muster m -> Eingaberaten (Hz): aktive Neuronen on_hz, inaktive off_hz.
+// Pattern m -> input rates (Hz): active neurons on_hz, inactive off_hz.
 std::vector<float> pattern_to_rates(const PatternSet& ps, int m, float on_hz, float off_hz);
 ```
 
@@ -110,7 +110,7 @@ PatternSet make_patterns(int n, int k) {
     PatternSet ps; ps.n = n; ps.k = k;
     ps.active.assign((size_t)k * n, 0);
     for (int i = 0; i < n; ++i) {
-        int m = (int)((long)i * k / n);   // Blockzuordnung 0..k-1
+        int m = (int)((long)i * k / n);   // block assignment 0..k-1
         ps.active[(size_t)m * n + i] = 1;
     }
     return ps;
@@ -124,7 +124,7 @@ std::vector<float> pattern_to_rates(const PatternSet& ps, int m, float on_hz, fl
 }
 ```
 
-- [ ] **Step 5: Test grün**
+- [ ] **Step 5: Test green**
 
 Run: `docker compose run --rm build bash -c "cmake -S . -B build -G Ninja && cmake --build build --target test_patterns && ./build/test_patterns"`
 Expected: `OK`
@@ -138,16 +138,16 @@ git commit -m "feat: synthetic pattern set + encoder (phase C)"
 
 ---
 
-### Task C.2: Selektivitäts-Analyzer
+### Task C.2: Selectivity analyzer
 
 **Files:**
 - Create: `src/selectivity.h`, `src/selectivity.cpp`, `tests/test_selectivity.cu`
 
-- [ ] **Step 0: CMakeLists.txt erweitern (selectivity)**
+- [ ] **Step 0: Extend CMakeLists.txt (selectivity)**
 
-In `target_sources(cllm_core PRIVATE ...)` die Zeile `src/selectivity.cpp` ergänzen. Im Test-`foreach(... )` `test_selectivity` an die Liste anhängen.
+In `target_sources(cllm_core PRIVATE ...)`, add the line `src/selectivity.cpp`. In the test `foreach(... )`, append `test_selectivity` to the list.
 
-- [ ] **Step 1: Failing test schreiben**
+- [ ] **Step 1: Write a failing test**
 
 `tests/test_selectivity.cu`:
 
@@ -157,7 +157,7 @@ In `target_sources(cllm_core PRIVATE ...)` die Zeile `src/selectivity.cpp` ergä
 #include <vector>
 
 int main() {
-    // perfekte Diagonale M=K=4
+    // perfect diagonal M=K=4
     {
         int M = 4, K = 4; std::vector<long> r((size_t)M * K, 0);
         for (int m = 0; m < M; ++m) r[(size_t)m * K + m] = 10;
@@ -165,14 +165,14 @@ int main() {
         CHECK(s.patterns_covered == 4);
         CHECK_NEAR(s.mean_selectivity, 1.0, 1e-6);
     }
-    // alle gleich -> jedes Neuron argmax=0 -> covered=1, selectivity=1/K
+    // all equal -> each neuron argmax=0 -> covered=1, selectivity=1/K
     {
         int M = 4, K = 4; std::vector<long> r((size_t)M * K, 5);
         auto s = analyze_selectivity(r, M, K);
         CHECK(s.patterns_covered == 1);
         CHECK_NEAR(s.mean_selectivity, 0.25, 1e-6);
     }
-    // stummes Neuron (sum=0) wird ignoriert
+    // silent neuron (sum=0) is ignored
     {
         int M = 2, K = 2; std::vector<long> r = {10, 0,   0, 0};
         auto s = analyze_selectivity(r, M, K);
@@ -183,12 +183,12 @@ int main() {
 }
 ```
 
-- [ ] **Step 2: Test schlägt fehl**
+- [ ] **Step 2: Test fails**
 
 Run: `docker compose run --rm build bash -c "cmake --build build --target test_selectivity"`
-Expected: Compile-Fehler (kein selectivity.h).
+Expected: compile error (no selectivity.h).
 
-- [ ] **Step 3: selectivity.h + selectivity.cpp schreiben**
+- [ ] **Step 3: Write selectivity.h + selectivity.cpp**
 
 `src/selectivity.h`:
 
@@ -197,11 +197,11 @@ Expected: Compile-Fehler (kein selectivity.h).
 #include <vector>
 
 struct SelectivityReport {
-    int   patterns_covered = 0;   // Anzahl verschiedener bevorzugter Muster
-    float mean_selectivity = 0.0f;// Mittel über aktive Neuronen von max/sum
+    int   patterns_covered = 0;   // number of distinct preferred patterns
+    float mean_selectivity = 0.0f;// mean over active neurons of max/sum
 };
 
-// responses: M*K row-major, responses[m*K + k] = Spikes von Neuron m auf Muster k.
+// responses: M*K row-major, responses[m*K + k] = spikes of neuron m to pattern k.
 SelectivityReport analyze_selectivity(const std::vector<long>& responses, int M, int K);
 ```
 
@@ -234,10 +234,10 @@ SelectivityReport analyze_selectivity(const std::vector<long>& responses, int M,
 }
 ```
 
-- [ ] **Step 4: Beide neuen Tests grün**
+- [ ] **Step 4: Both new tests green**
 
 Run: `docker compose run --rm build bash -c "cmake -S . -B build -G Ninja && cmake --build build -j && ctest --test-dir build --output-on-failure"`
-Expected: alle 6 Tests `Passed` (inkl. `test_patterns`, `test_selectivity`).
+Expected: all 6 tests `Passed` (incl. `test_patterns`, `test_selectivity`).
 
 - [ ] **Step 5: Commit**
 
@@ -248,27 +248,27 @@ git commit -m "feat: selectivity analyzer (response matrix metrics)"
 
 ---
 
-### Task C.3: Phase-C-Treiber + Ausführung
+### Task C.3: Phase C driver + execution
 
 **Files:**
 - Modify: `src/main.cu`
 - Create: `viz/plot_selectivity.py`
 
-- [ ] **Step 1: main.cu — Includes + Phase-C-Parameter + Treiber**
+- [ ] **Step 1: main.cu — includes + Phase C parameters + driver**
 
-Oben in `src/main.cu` ergänzen: `#include "patterns.h"` und `#include "selectivity.h"`.
+At the top of `src/main.cu`, add: `#include "patterns.h"` and `#include "selectivity.h"`.
 
-Vor `int main(...)` einfügen:
+Insert before `int main(...)`:
 
 ```cpp
-// Startparameter für Phase C (werden im Tuning justiert).
+// Start parameters for Phase C (adjusted during tuning).
 static NetParams phaseC_params(int n) {
     NetParams np;
     np.n_pre = n; np.n_post = 12;
     np.w_inh = 0.6f;
-    np.w_norm = 0.2f * n;                                  // ~Summe der Initialgewichte
+    np.w_norm = 0.2f * n;                                  // ~sum of the initial weights
     np.lif.v_thresh = 1.0f;
-    np.lif.theta_plus = 0.05f; np.lif.tau_theta = 1.0e5f;  // moderate Homöostase
+    np.lif.theta_plus = 0.05f; np.lif.tau_theta = 1.0e5f;  // moderate homeostasis
     np.stdp.a_plus = 0.004f; np.stdp.a_minus = 0.003f; np.stdp.w_max = 1.0f;
     return np;
 }
@@ -279,7 +279,7 @@ static int run_phaseC() {
     NetParams np = phaseC_params(N);
     Network net(np);
 
-    // kleine zufällige Initialgewichte (deterministisch)
+    // small random initial weights (deterministic)
     std::vector<float> W((size_t)np.n_post * np.n_pre);
     for (size_t kk = 0; kk < W.size(); ++kk)
         W[kk] = 0.1f + 0.2f * float((kk * 1103515245u + 12345u) & 0xFFFF) / 65535.0f;
@@ -289,7 +289,7 @@ static int run_phaseC() {
     const float on_hz = 60.0f, off_hz = 0.0f;
     std::vector<float> zero(N, 0.0f);
 
-    // Training: zufällige Musterreihenfolge (deterministischer LCG, kein RNG-Builtin)
+    // training: random pattern order (deterministic LCG, no RNG builtin)
     unsigned long long order = 88172645463325252ull;
     for (int s = 0; s < n_present; ++s) {
         order = order * 6364136223846793005ull + 1442695040888963407ull;
@@ -300,7 +300,7 @@ static int run_phaseC() {
         for (int t = 0; t < rest_steps; ++t) net.step_with_rates(zero, false);
     }
 
-    // Analyse: Antwortmatrix responses[M*K] (kein Lernen)
+    // analysis: response matrix responses[M*K] (no learning)
     const int analysis_steps = 80;
     std::vector<long> responses((size_t)np.n_post * K, 0);
     for (int k = 0; k < K; ++k) {
@@ -315,8 +315,8 @@ static int run_phaseC() {
         for (int j = 0; j < np.n_post; ++j) responses[(size_t)j * K + k] = cnt[j];
     }
 
-    // Report
-    std::printf("Antwortmatrix (Neuron x Muster), Spikes:\n");
+    // report
+    std::printf("Response matrix (neuron x pattern), spikes:\n");
     for (int j = 0; j < np.n_post; ++j) {
         std::printf("  N%2d:", j);
         for (int k = 0; k < K; ++k) std::printf(" %4ld", responses[(size_t)j * K + k]);
@@ -326,16 +326,16 @@ static int run_phaseC() {
     std::printf("patterns_covered = %d/%d, mean_selectivity = %.3f\n",
                 r.patterns_covered, K, r.mean_selectivity);
 
-    // Matrix als float dumpen (für optionale Heatmap)
+    // dump the matrix as float (for the optional heatmap)
     std::vector<float> rf(responses.begin(), responses.end());
     write_weights("selectivity_phaseC.bin", rf, np.n_post, K);
     return 0;
 }
 ```
 
-- [ ] **Step 2: CLI — `--phase C` Sonderzweig**
+- [ ] **Step 2: CLI — `--phase C` special branch**
 
-In `main(...)` vor dem numerischen `switch`, analog zu `3-check`:
+In `main(...)`, before the numeric `switch`, analogous to `3-check`:
 
 ```cpp
     for (int a = 1; a < argc; ++a)
@@ -343,7 +343,7 @@ In `main(...)` vor dem numerischen `switch`, analog zu `3-check`:
             std::strcmp(argv[a + 1], "C") == 0) return run_phaseC();
 ```
 
-- [ ] **Step 3: viz/plot_selectivity.py schreiben**
+- [ ] **Step 3: Write viz/plot_selectivity.py**
 
 ```python
 import sys, os
@@ -363,18 +363,18 @@ os.makedirs(os.path.dirname(out), exist_ok=True)
 plt.figure(figsize=(K, M * 0.5 + 1))
 plt.imshow(R, cmap="hot", aspect="auto")
 plt.colorbar(label="Spikes")
-plt.xlabel("Muster"); plt.ylabel("Neuron")
-plt.title("Antwortmatrix (Phase C)")
+plt.xlabel("pattern"); plt.ylabel("neuron")
+plt.title("Response matrix (Phase C)")
 plt.tight_layout(); plt.savefig(out, dpi=120)
 print(f"wrote {out}")
 ```
 
-- [ ] **Step 4: Bauen & ausführen (Ergebnis ist Daten, kein Gate)**
+- [ ] **Step 4: Build & run (the result is data, not a gate)**
 
 Run: `docker compose run --rm build bash -c "cmake --build build -j && ./build/cllm --phase C"`
-Expected: läuft in Sekunden, druckt Antwortmatrix + `patterns_covered = ?/6, mean_selectivity = ?`. Den tatsächlichen Wert berichten. (Tuning folgt in C.4 — dieser Schritt verlangt nur, dass es läuft und eine Kennzahl ausgibt.)
+Expected: runs in seconds, prints the response matrix + `patterns_covered = ?/6, mean_selectivity = ?`. Report the actual value. (Tuning follows in C.4 — this step only requires that it runs and outputs a metric.)
 
-- [ ] **Step 5: Tests weiterhin grün**
+- [ ] **Step 5: Tests still green**
 
 Run: `docker compose run --rm build bash -c "ctest --test-dir build --output-on-failure"`
 Expected: 6/6 Passed.
@@ -388,45 +388,45 @@ git commit -m "feat: phase C driver (self-organization on synthetic patterns) + 
 
 ---
 
-### Task C.4: Lerndynamik tunen bis Selbstorganisation (Controller-getrieben)
+### Task C.4: Tune the learning dynamics until self-organization (controller-driven)
 
-**Ziel:** `patterns_covered = 6/6` und `mean_selectivity > 0.5`. Schnelle Iteration (Sekunden/Lauf) auf bekannter Grundwahrheit.
+**Goal:** `patterns_covered = 6/6` and `mean_selectivity > 0.5`. Fast iteration (seconds/run) on known ground truth.
 
-- [ ] **Step 1: Baseline messen** — Ausgabe aus C.3 als Startpunkt notieren.
-- [ ] **Step 2: Gezielt justieren, eine Größe nach der anderen, mit Begründung.** Heuristik-Reihenfolge:
-  1. **Laterale Hemmung `w_inh`** ↑, falls zu viele Neuronen auf jedes Muster antworten (keine Konkurrenz) → Werte z.B. 0.6 → 1.5 → 3.0.
-  2. **Homöostase `theta_plus`** ↑ (z.B. 0.05 → 0.1 → 0.3), falls wenige Neuronen alle Muster dominieren (erzwingt Abdeckung); `tau_theta` steuert Persistenz.
-  3. **STDP-Verhältnis** `a_plus`/`a_minus` und Betrag, falls Gewichte zu langsam/zu instabil lernen.
-  4. **`present_steps` / `on_hz`**, falls Neuronen pro Präsentation kaum/zu viel feuern.
-  5. **`n_present`** ↑, falls Felder noch nicht konvergiert sind.
-- [ ] **Step 3: Nach jeder Änderung neu bauen + `--phase C`, Kennzahl prüfen, Heatmap bei Bedarf ansehen.** Dokumentiere jede Änderung und ihren Effekt knapp.
-- [ ] **Step 4: Sobald 6/6 & >0.5 erreicht:** die finalen Werte in `phaseC_params()` festschreiben.
-- [ ] **Step 5: Commit der finalen Parameter**
+- [ ] **Step 1: Measure the baseline** — note the output from C.3 as the starting point.
+- [ ] **Step 2: Adjust deliberately, one quantity at a time, with justification.** Heuristic order:
+  1. **Lateral inhibition `w_inh`** ↑, if too many neurons respond to every pattern (no competition) → values e.g. 0.6 → 1.5 → 3.0.
+  2. **Homeostasis `theta_plus`** ↑ (e.g. 0.05 → 0.1 → 0.3), if a few neurons dominate all patterns (forces coverage); `tau_theta` controls persistence.
+  3. **STDP ratio** `a_plus`/`a_minus` and magnitude, if weights learn too slowly/too unstably.
+  4. **`present_steps` / `on_hz`**, if neurons fire too little/too much per presentation.
+  5. **`n_present`** ↑, if the fields have not converged yet.
+- [ ] **Step 3: After each change, rebuild + `--phase C`, check the metric, look at the heatmap as needed.** Briefly document each change and its effect.
+- [ ] **Step 4: Once 6/6 & >0.5 is reached:** lock in the final values in `phaseC_params()`.
+- [ ] **Step 5: Commit the final parameters**
 
 ```bash
 git add src/main.cu
 git commit -m "tune: phase C reaches patterns_covered=6/6, selectivity>0.5"
 ```
 
-> Hinweis: Falls disjunkte Muster zu leicht/zu schwer sind, ist das ein legitimer Befund — dokumentieren. Kein Silent-Capping: berichte die erreichten Werte ehrlich.
+> Note: If disjoint patterns are too easy/too hard, that is a legitimate finding — document it. No silent capping: report the values reached honestly.
 
 ---
 
-### Task C.5: README + Stabilitäts-Notiz
+### Task C.5: README + stability note
 
 **Files:**
 - Modify: `README.md`
 
-- [ ] **Step 1: README um Phase-C-Workflow ergänzen**
+- [ ] **Step 1: Extend the README with the Phase C workflow**
 
 ```markdown
-## Phase C: Selbstorganisation (synthetische Muster)
-Kein externer Datensatz nötig.
-1. Lauf:      docker compose run --rm build ./build/cllm --phase C
+## Phase C: self-organization (synthetic patterns)
+No external dataset needed.
+1. Run:       docker compose run --rm build ./build/cllm --phase C
 2. Heatmap:   docker compose run --rm viz bash -c "pip install -q -r viz/requirements.txt && python viz/plot_selectivity.py selectivity_phaseC.bin viz/out/selectivity.png"
 
-Erfolg: patterns_covered = 6/6 und mean_selectivity > 0.5 — jedes Muster wird von
-eigenen Neuronen repräsentiert. Diese stabilisierten Lernparameter gehen in Phase A.
+Success: patterns_covered = 6/6 and mean_selectivity > 0.5 — each pattern is
+represented by its own neurons. These stabilized learning parameters carry over into Phase A.
 ```
 
 - [ ] **Step 2: Commit**
@@ -438,9 +438,9 @@ git commit -m "docs: phase C self-organization workflow"
 
 ---
 
-## Self-Review (Plan-Autor)
+## Self-Review (plan author)
 
-- **Spec-Abdeckung:** Muster (§4 patterns) → C.1; Analyzer (§4 selectivity) → C.2; Treiber `--phase C` + Report + Heatmap (§4 main/viz) → C.3; objektive Erfolgskennzahl (§3, §5) → C.2-Logik + C.4-Tuning; Stabilität/Erfolg → C.4. SNN-Kern unverändert (nur neue host-Module + main).
-- **Platzhalter:** Keine TODO/TBD in Code-Schritten. C.4 ist bewusst ein experimenteller Tuning-Loop mit objektivem Abbruchkriterium (6/6 & >0.5), kein offener Platzhalter.
-- **Typ-Konsistenz:** `PatternSet`/`make_patterns`/`pattern_to_rates` zwischen Header, Impl, Test und main identisch. `SelectivityReport`/`analyze_selectivity` mit `responses[m*K+k]` durchgängig. `phaseC_params` einzige Parameterquelle für Training und (späteres) Eval. `viz/requirements.txt` existiert bereits aus Phase 1.
-- **Abhängigkeit/CMake:** Jedes Modul verdrahtet nur seine eigene Quelle (C.1 → patterns, C.2 Step 0 → selectivity), damit CMake beim Configure nie auf eine fehlende Datei trifft. Erster Full-Build/ctest mit allen 6 Tests steht in C.2 Step 4.
+- **Spec coverage:** patterns (§4 patterns) → C.1; analyzer (§4 selectivity) → C.2; driver `--phase C` + report + heatmap (§4 main/viz) → C.3; objective success metric (§3, §5) → C.2 logic + C.4 tuning; stability/success → C.4. SNN core unchanged (only new host modules + main).
+- **Placeholders:** No TODO/TBD in code steps. C.4 is deliberately an experimental tuning loop with an objective stopping criterion (6/6 & >0.5), not an open placeholder.
+- **Type consistency:** `PatternSet`/`make_patterns`/`pattern_to_rates` are identical across header, impl, test, and main. `SelectivityReport`/`analyze_selectivity` with `responses[m*K+k]` throughout. `phaseC_params` the single parameter source for training and (later) eval. `viz/requirements.txt` already exists from Phase 1.
+- **Dependency/CMake:** each module wires only its own source (C.1 → patterns, C.2 Step 0 → selectivity), so CMake never hits a missing file at configure time. The first full build/ctest with all 6 tests is in C.2 Step 4.

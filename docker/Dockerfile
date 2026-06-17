@@ -1,6 +1,6 @@
-# Seit 13.3.0 gibt es ein offizielles devel-Image — direkt als Basis nutzen
-# (bringt nvcc + alle CUDA-Header/-Libs inkl. curand mit; kein apt-Nachzug mehr).
-# g++-14 ist zwingend: Ubuntu-24.04-Standard gcc-13 trägt C++23 nicht.
+# Since 13.3.0 there is an official devel image — use it directly as the base
+# (ships nvcc + all CUDA headers/libs incl. curand; no extra apt fetching needed).
+# g++-14 is mandatory: the Ubuntu 24.04 default gcc-13 does not support C++23.
 FROM nvidia/cuda:13.3.0-devel-ubuntu24.04
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -12,10 +12,10 @@ ENV CUDAHOSTCXX=g++-14
 ENV CXX=g++-14
 ENV CC=gcc-14
 
-# Security: NICHT als root laufen. Numerisch als Host-UID/GID (1000) laufen — braucht keinen
-# passwd-Eintrag (Ubuntu 24.04 belegt UID 1000 schon mit 'ubuntu') und sorgt dafuer, dass ins
-# gemountete /workspace geschriebene Dateien dem Host-User gehören (kein root-owned build/ mehr).
-# Clean-Host-Prinzip. UID/GID via build-arg ueberschreibbar; HOME=/tmp ist schreibbar.
+# Security: do NOT run as root. Run numerically as the host UID/GID (1000) — needs no
+# passwd entry (Ubuntu 24.04 already assigns UID 1000 to 'ubuntu') and ensures that files
+# written into the mounted /workspace belong to the host user (no more root-owned build/).
+# Clean-host principle. UID/GID overridable via build-arg; HOME=/tmp is writable.
 ARG UID=1000
 ARG GID=1000
 ENV HOME=/tmp

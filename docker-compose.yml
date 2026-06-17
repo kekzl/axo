@@ -16,10 +16,10 @@ services:
 
   viz:
     image: python:3.13-slim
-    # Security: als Host-User statt root laufen (gemountete Plots gehoeren dir).
+    # Security: run as host user instead of root (mounted plots belong to you).
     user: "1000:1000"
     environment:
-      HOME: /tmp                 # schreibbares HOME fuer pip --user (kein root noetig)
+      HOME: /tmp                 # writable HOME for pip --user (no root needed)
     volumes:
       - .:/workspace
     working_dir: /workspace

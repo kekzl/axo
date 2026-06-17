@@ -39,8 +39,8 @@ __global__ void stdp_kernel(float* W, const unsigned char* pre,
     int j = idx / n_pre;   // post
     int i = idx % n_pre;   // pre
     float dw = 0.0f;
-    if (post[j]) dw += p.a_plus  * pre_tr[i];   // Potenzierung
-    if (pre[i])  dw -= p.a_minus * post_tr[j];  // Depression
+    if (post[j]) dw += p.a_plus  * pre_tr[i];   // potentiation
+    if (pre[i])  dw -= p.a_minus * post_tr[j];  // depression
     float w = W[idx] + dw;
     w = fminf(fmaxf(w, 0.0f), p.w_max);
     W[idx] = w;
@@ -133,7 +133,7 @@ __global__ void reward_vec_kernel(float* W, const float* elig, const float* d,
                                   int n_post, int n_pre, float lr, float w_max) {
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
     if (idx >= n_post * n_pre) return;
-    int j = idx / n_pre;   // post -> wählt den Modulator d[j]
+    int j = idx / n_pre;   // post -> selects the modulator d[j]
     float w = W[idx] + lr * d[j] * elig[idx];
     W[idx] = fminf(fmaxf(w, 0.0f), w_max);
 }

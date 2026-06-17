@@ -1,53 +1,53 @@
-# Design: Selbstorganisation auf synthetischem Spike-Strom (Phase C)
+# Design: Self-organization on a synthetic spike stream (Phase C)
 
-**Datum:** 2026-06-01
-**Status:** Genehmigt (Design), bereit für Plan
-**Vorgänger:** Phase 0–3 (SNN-Kern) abgeschlossen und verifiziert. Phase C ist der Zwischenschritt vor Phase A (agentisch, R-STDP).
+**Date:** 2026-06-01
+**Status:** Approved (design), ready for plan
+**Predecessor:** Phases 0–3 (SNN core) completed and verified. Phase C is the intermediate step before Phase A (agentic, R-STDP).
 
-## 1. Ziel & Begründung
+## 1. Goal & rationale
 
-Beweisen, dass das spikende Hirn **aus einem kontrollierten Strom von selbst Struktur bildet** — Neuronen spezialisieren sich auf wiederkehrende Eingabemuster — und dabei **stabil** bleibt (keine Mittelwert-Kollaps, kein Rauschen). Kein Klassifikations-Framing, kein Bild-Benchmark, kein Handeln.
+Prove that the spiking brain **forms structure on its own from a controlled stream** — neurons specialize on recurring input patterns — and remains **stable** in doing so (no mean collapse, no noise). No classification framing, no image benchmark, no acting.
 
-Der eigentliche Zweck ist methodisch: Bei MNIST war nicht die Aufgabe das Problem, sondern die **Lerndynamik** (alle Neuronen kollabierten zum Mittel, oder zu Rauschen). Phase C ist ein **kontrolliertes Testfeld mit bekannter Grundwahrheit** (genau K feste Muster) und **Iteration in Sekunden**, an dem sich STDP-Raten, laterale Hemmung, Homöostase und Gewichts-Normalisierung sauber einstellen lassen. Die so stabilisierten Parameter werden in Phase A übernommen.
+The actual purpose is methodological: with MNIST it was not the task that was the problem, but the **learning dynamics** (all neurons collapsed to the mean, or to noise). Phase C is a **controlled test bed with known ground truth** (exactly K fixed patterns) and **iteration in seconds**, on which STDP rates, lateral inhibition, homeostasis, and weight normalization can be tuned cleanly. The parameters thus stabilized are carried over into Phase A.
 
-## 2. Ansatz
+## 2. Approach
 
-- **Muster (Grundwahrheit):** K feste binäre Muster über N Eingabeneuronen. Vorgabe: N=64, K=6. Jedes Muster aktiviert eine disjunkte Gruppe von ~N/K Neuronen (klar trennbar — wenn das Hirn das nicht separiert, ist der Mechanismus kaputt; Überlappung ist eine spätere Verschärfung).
-- **Strom:** Wiederholt wird (deterministisch pseudo-zufällig) eines der K Muster gewählt und per Poisson encodiert präsentiert (aktive Neuronen `on_hz`, inaktive `off_hz`), gefolgt von einer kurzen Ruhepause.
-- **Netz:** N=64 → M=12 Ausgangsneuronen. Wiederverwendung des **unveränderten** SNN-Kerns (LIF, STDP, laterale Hemmung, Homöostase, Normalisierung). Klein genug für Sekunden-Läufe.
-- **Lernen:** STDP wie in Phase 2/3, Normalisierung pro Präsentation.
+- **Patterns (ground truth):** K fixed binary patterns over N input neurons. Specification: N=64, K=6. Each pattern activates a disjoint group of ~N/K neurons (clearly separable — if the brain does not separate this, the mechanism is broken; overlap is a later tightening).
+- **Stream:** Repeatedly, one of the K patterns is chosen (deterministically pseudo-random) and presented Poisson-encoded (active neurons `on_hz`, inactive `off_hz`), followed by a short rest pause.
+- **Network:** N=64 → M=12 output neurons. Reuse of the **unchanged** SNN core (LIF, STDP, lateral inhibition, homeostasis, normalization). Small enough for runs in seconds.
+- **Learning:** STDP as in Phase 2/3, normalization per presentation.
 
-## 3. Was gemessen wird (objektiv, nicht per Augenmaß)
+## 3. What is measured (objective, not by eye)
 
-Nach dem Training wird jedes der K Muster ohne Lernen präsentiert und die Spikes pro Ausgangsneuron gezählt → **Antwortmatrix** `responses[M][K]`.
+After training, each of the K patterns is presented without learning and the spikes per output neuron are counted → **response matrix** `responses[M][K]`.
 
-- **patterns_covered:** Für jedes Neuron ist sein „bevorzugtes Muster" das argmax seiner Antworten. `patterns_covered` = Anzahl *verschiedener* Muster, die von ≥1 Neuron bevorzugt werden. **Ziel: K/K (= 6/6).**
-- **mean_selectivity:** Mittel über Neuronen von `max(antworten) / sum(antworten)` (wie zugespitzt ist die Antwort). **Ziel: > 0.5** (deutlich über dem unselektiven Wert 1/K ≈ 0.17).
-- **Stabilität:** Feuerraten in einem Band (Homöostase wirkt), Gewichte konvergieren.
+- **patterns_covered:** For each neuron, its "preferred pattern" is the argmax of its responses. `patterns_covered` = number of *distinct* patterns preferred by ≥1 neuron. **Goal: K/K (= 6/6).**
+- **mean_selectivity:** Mean over neurons of `max(responses) / sum(responses)` (how sharply peaked the response is). **Goal: > 0.5** (clearly above the unselective value 1/K ≈ 0.17).
+- **Stability:** firing rates in a band (homeostasis acts), weights converge.
 
-Diese Kennzahlen sind das Erfolgskriterium und der Tuning-Kompass.
+These metrics are the success criterion and the tuning compass.
 
-## 4. Komponenten
+## 4. Components
 
-| Modul | Verantwortung | Neu/wiederverwendet |
+| Module | Responsibility | New/reused |
 |---|---|---|
-| `patterns` (`patterns.h/.cpp`) | K feste Muster erzeugen, Muster→Eingaberaten | neu (host) |
-| `selectivity` (`selectivity.h/.cpp`) | Antwortmatrix → `patterns_covered` + `mean_selectivity` (reine, testbare Funktion) | neu (host) |
-| `main.cu` | `run_phaseC()`: Training + Analyse + Report; CLI `--phase C` | erweitert |
-| SNN-Kern (`neuron/encoder/synapse/network`) | unverändert | wiederverwendet |
-| `viz/plot_selectivity.py` (optional) | Heatmap der Antwortmatrix | neu |
+| `patterns` (`patterns.h/.cpp`) | generate K fixed patterns, pattern→input rates | new (host) |
+| `selectivity` (`selectivity.h/.cpp`) | response matrix → `patterns_covered` + `mean_selectivity` (pure, testable function) | new (host) |
+| `main.cu` | `run_phaseC()`: training + analysis + report; CLI `--phase C` | extended |
+| SNN core (`neuron/encoder/synapse/network`) | unchanged | reused |
+| `viz/plot_selectivity.py` (optional) | heatmap of the response matrix | new |
 
-## 5. Erfolgskriterien
+## 5. Success criteria
 
-- Code: kompiliert, `--phase C` läuft in **Sekunden**, gibt Antwortmatrix + `patterns_covered`/`mean_selectivity` aus; Unit-Tests grün.
-- Wissenschaftlich (nach Tuning): **patterns_covered = 6/6** und **mean_selectivity > 0.5** auf dem disjunkten Muster-Satz. Feuerraten stabil.
+- Code: compiles, `--phase C` runs in **seconds**, outputs response matrix + `patterns_covered`/`mean_selectivity`; unit tests green.
+- Scientific (after tuning): **patterns_covered = 6/6** and **mean_selectivity > 0.5** on the disjoint pattern set. Firing rates stable.
 
-## 6. Bewusst draußen (YAGNI)
+## 6. Deliberately out of scope (YAGNI)
 
-- Kein Handeln, keine Belohnung, keine R-STDP (das ist Phase A).
-- Kein MNIST, keine Bildverarbeitung.
-- Keine überlappenden/verrauschten Muster im ersten Schritt (spätere Verschärfung).
+- No acting, no reward, no R-STDP (that is Phase A).
+- No MNIST, no image processing.
+- No overlapping/noisy patterns in the first step (later tightening).
 
-## 7. Risiken
+## 7. Risks
 
-- **Lerndynamik-Tuning:** Selektivität entsteht nur bei passender Balance aus Hemmung, Homöostase, Normalisierung und STDP-Raten. Mitigation: genau dafür ist Phase C da — schnelle Iteration mit objektiver Kennzahl auf bekannter Grundwahrheit.
+- **Learning-dynamics tuning:** Selectivity arises only with the right balance of inhibition, homeostasis, normalization, and STDP rates. Mitigation: that is exactly what Phase C is for — fast iteration with an objective metric on known ground truth.

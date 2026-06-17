@@ -1,217 +1,216 @@
-# axo — ein lebendes, kontinuierlich lernendes neuromorphes Wesen
+# axo — a living, continually learning neuromorphic being
 
-SNN in C++23/CUDA mit rein **lokaler** Plastizität — unüberwacht (STDP), belohnungsmoduliert
-(R-STDP) und **tiefes Credit-Assignment ohne Backprop** (Feedback Alignment, Phase F/G).
-Läuft auf RTX 5090 (sm_120, CUDA 13.3).
+SNN in C++23/CUDA with purely **local** plasticity — unsupervised (STDP), reward-modulated
+(R-STDP) and **deep credit assignment without backprop** (Feedback Alignment, Phase F/G).
+Runs on RTX 5090 (sm_120, CUDA 13.3).
 
-## Build & Test (im Container)
+## Build & Test (in the container)
     docker compose run --rm build bash -c "cmake -S . -B build -G Ninja && cmake --build build -j && ctest --test-dir build --output-on-failure"
 
-## Experiment laufen lassen
+## Run an experiment
     docker compose run --rm build ./build/axo --phase 1
 
-## Visualisieren
+## Visualize
     docker compose run --rm viz bash -c "pip install -q -r viz/requirements.txt && python viz/plot_raster.py"
 
-## Phase E: drittes Areal — XOR braucht Tiefe (Kleinhirn-Modell) — validiert
+## Phase E: third area — XOR needs depth (cerebellum model) — validated
     docker compose run --rm build ./build/axo --phase E
-    docker compose run --rm build ./build/axo --phase E-diag   # beweist: Hidden-Code separierbar
+    docker compose run --rm build ./build/axo --phase E-diag   # proves: hidden code is separable
 
-XOR ist mit einer Schicht beweisbar unlösbar. Lösung über das Marr-Albus-Kleinhirnmodell:
-ein **festes spärliches spikendes Hidden-Areal** (Körnerzell-artige Zufalls-Konjunktionen)
-expandiert die Eingabe nichtlinear, ein **überwachter Delta-Regel-Readout** (Purkinje-Zelle
-mit Kletterfaser-Lehrsignal — lokal, kein Backprop) lernt darauf. Derselbe Readout auf der
-Roh-Eingabe scheitert (2/4), auf dem Hidden-Code löst er XOR (**4/4**) — das isoliert den
-Nutzen der Tiefe. Hinweis: Reines lokales STDP/R-STDP bildet nur Einzelmerkmal-Detektoren
-und löst XOR NICHT (per `--phase E-diag` belegt); die Tiefe + ein Lehrsignal sind nötig.
+XOR is provably unsolvable with a single layer. The solution comes via the Marr-Albus cerebellum
+model: a **fixed sparse spiking hidden area** (granule-cell-like random conjunctions) expands the
+input nonlinearly, and a **supervised delta-rule readout** (Purkinje cell with climbing-fiber
+teaching signal — local, no backprop) learns on top of it. The same readout on the raw input
+fails (2/4), but on the hidden code it solves XOR (**4/4**) — which isolates the benefit of
+depth. Note: purely local STDP/R-STDP forms only single-feature detectors and does NOT solve XOR
+(shown via `--phase E-diag`); depth plus a teaching signal are required.
 
-## Phase F: Echtes lokales Tiefenlernen — die versteckte Schicht lernt SELBST (Feedback Alignment) — validiert
+## Phase F: Real local deep learning — the hidden layer learns BY ITSELF (Feedback Alignment) — validated
     docker compose run --rm build ./build/axo --phase F
-    docker compose run --rm build ./build/axo --phase F-sweep   # Regime: wo Zufall XOR nicht trennt
+    docker compose run --rm build ./build/axo --phase F-sweep   # regime: where random weights don't separate XOR
 
-In Phase E war das Hidden-Areal **fest** (nur der Readout lernte). Echtes Tiefenlernen heißt:
-die **versteckte Schicht lernt selbst** — mit Credit-Assignment OHNE Backprop und OHNE
-Weight-Transport. Der Mechanismus ist **Feedback Alignment** (Lillicrap 2016) als spikende
-**Drei-Faktor-Regel**: der Output-Fehler `e_k = ziel_k − rate_k` wird durch eine **feste
-Zufalls-Rückkopplung B** an die Hidden-Schicht projiziert (`δ_j = Σ_k B[j,k]·e_k`); jede
-Synapse updatet rein lokal als `ΔW = lr · (Pre×Post-Eligibility) · Modulator`. Output-Schicht:
-Modulator = `e_k` (Delta-Regel); Hidden-Schicht: Modulator = `δ_j` (projizierter Fehler).
-Dafür gibt es eine neue Primitive `reward_update_vec` (pro-Neuron-Modulator statt globalem
-Skalar) — unit-getestet (`test_fa`).
+In Phase E the hidden area was **fixed** (only the readout learned). Real deep learning means:
+the **hidden layer learns by itself** — with credit assignment WITHOUT backprop and WITHOUT
+weight transport. The mechanism is **Feedback Alignment** (Lillicrap 2016) as a spiking
+**three-factor rule**: the output error `e_k = target_k − rate_k` is projected onto the hidden
+layer through a **fixed random feedback B** (`δ_j = Σ_k B[j,k]·e_k`); each synapse updates purely
+locally as `ΔW = lr · (Pre×Post eligibility) · modulator`. Output layer: modulator = `e_k`
+(delta rule); hidden layer: modulator = `δ_j` (projected error). For this there is a new
+primitive `reward_update_vec` (per-neuron modulator instead of a global scalar) — unit-tested
+(`test_fa`).
 
-Bei einem **kleinen** Hidden-Areal (H=16), in dem zufällige Gewichte XOR **nicht** linear
-trennen, baut FA den Hidden-Code rein lokal um: **linear trennbar vorher 2/4 → nachher 4/4**.
-Die gleich große **eingefrorene** Zufallstiefe bleibt bei **2/4**. Das isoliert die Aussage:
-die nutzbare Tiefe wurde **gelernt**, nicht durch Zufallsexpansion geschenkt. (Der ebenfalls
-gedruckte spikende 2-Neuronen-greedy-eval ist bei H=16 zu rauschanfällig und nur Nebenmaß;
-maßgeblich ist die lineare Trennbarkeit = was ein lokaler Delta-Readout erreicht.)
+For a **small** hidden area (H=16), in which random weights do **not** linearly separate XOR, FA
+rebuilds the hidden code purely locally: **linearly separable before 2/4 → after 4/4**. The
+equally sized **frozen** random depth stays at **2/4**. This isolates the claim: the usable depth
+was **learned**, not handed over for free by random expansion. (The spiking 2-neuron greedy eval
+that is also printed is too noise-sensitive at H=16 and is only a secondary measure; what matters
+is the linear separability = what a local delta readout achieves.)
 
-## Phase G: Echtes lokales Tiefenlernen IM MASSSTAB — MNIST (Feedback Alignment) — validiert
-    # MNIST nach data/ legen (train-images-idx3-ubyte, train-labels-idx1-ubyte)
+## Phase G: Real local deep learning AT SCALE — MNIST (Feedback Alignment) — validated
+    # place MNIST in data/ (train-images-idx3-ubyte, train-labels-idx1-ubyte)
     docker compose run --rm build ./build/axo --phase G
 
-Derselbe Mechanismus, skaliert: **784 → H=200 → 10**, spikende FA-gelernte Hidden-Schicht,
-lokaler Delta-Readout auf den Hidden-Raten. Drei **größengleiche** Bedingungen trennen
-„Skalierung" von „Lernen":
+The same mechanism, scaled up: **784 → H=200 → 10**, spiking FA-learned hidden layer, local
+delta readout on the hidden rates. Three **equally sized** conditions separate "scaling" from
+"learning":
 
-| Netz (gleiche Größe) | Test-Genauigkeit |
+| Net (same size) | Test accuracy |
 |----------------------|------------------|
-| flach (linearer Readout auf Pixeln) | 82 % |
-| tief, Hidden **eingefroren-zufällig** | **15 %** |
-| tief, Hidden **GELERNT via FA** | **45 %** |
+| flat (linear readout on pixels) | 82 % |
+| deep, hidden **frozen-random** | **15 %** |
+| deep, hidden **LEARNED via FA** | **45 %** |
 
-Bei identischer Größe (H=200) schlägt die **gelernte** Tiefe die eingefrorene Zufallstiefe um
-das **~3-fache** — nicht die Neuronenzahl, sondern das **lokale Lernen der Tiefe** bringt die
-Leistung (die LLM-Logik im Kleinen: große *gelernte* Netze ≫ große *zufällige*). Ehrlich:
-tief < flach, weil die Spike-Ratencodierung roher Pixel auf einer fast linearen Aufgabe
-Information verliert — der **Tiefenvorteil** zeigt sich am nichtlinearen XOR (Phase F), nicht
-auf linear trennbarem MNIST. Beide Phasen zusammen sind das Gesamtbild von Tiefenlernen:
-gelernte Tiefe schlägt Zufallstiefe, und am stärksten dort, wo die Aufgabe Nichtlinearität
-verlangt.
+At identical size (H=200), the **learned** depth beats the frozen random depth by **~3×** — it's
+not the neuron count but the **local learning of depth** that delivers the performance (the LLM
+logic in miniature: large *learned* nets ≫ large *random* ones). Honestly: deep < flat, because
+the spike-rate encoding of raw pixels loses information on a nearly linear task — the **depth
+advantage** shows up on nonlinear XOR (Phase F), not on linearly separable MNIST. Together the
+two phases give the full picture of deep learning: learned depth beats random depth, and most
+strongly where the task demands nonlinearity.
 
-## Phase I: Kontinuierliches Lernen — das Hirn erweitert sein Wissen — validiert
+## Phase I: Continual learning — the brain expands its knowledge — validated
     docker compose run --rm build ./build/axo --phase I
 
-Ein *Hirn* lernt nicht eine feste Aufgabe, sondern **immer Neues dazu, ohne das Alte zu
-verlernen**. Genau das ist das Kennzeichen eines selbstlernenden Hirns — und der Punkt, an dem
-Standard-KI scheitert (**katastrophales Vergessen**: lernt sie B, überschreibt sie A).
+A *brain* doesn't learn a single fixed task but **keeps learning new things without unlearning
+the old**. That is exactly the hallmark of a self-learning brain — and the point where standard
+AI fails (**catastrophic forgetting**: when it learns B, it overwrites A).
 
-Hier werden **14 überlappende Muster NACHEINANDER** eingeführt — jedes alte wird *nie wieder
-gezeigt*. Nach jedem neuen Muster wird gemessen, wie viele der bisher gesehenen das Hirn noch
-unterscheidet. Der Mechanismus, der das Wissen wachsen lässt, ist rein lokal und steckt schon
-im Modell: **Homöostase** (adaptive Schwelle — wer feuert, wird „müde") **rekrutiert für jedes
-neue Muster freie Neuronen**, statt belegte zu überschreiben; **laterale Hemmung + Gewichts-
-Normalisierung** halten den Code spärlich und selektiv (wenig Interferenz). Der Müdigkeits-
-Zustand klingt langsam ab, sodass dauerhaft belegte Neuronen geschützt bleiben, transient
-feuernde sich aber erholen (freie Reserve).
+Here **14 overlapping patterns are introduced ONE AFTER ANOTHER** — each old one is *never shown
+again*. After each new pattern we measure how many of the patterns seen so far the brain still
+distinguishes. The mechanism that lets knowledge grow is purely local and already built into the
+model: **homeostasis** (adaptive threshold — whoever fires gets "tired") **recruits free neurons
+for each new pattern** instead of overwriting occupied ones; **lateral inhibition + weight
+normalization** keep the code sparse and selective (little interference). The fatigue state
+decays slowly, so permanently occupied neurons stay protected while transiently firing ones
+recover (a free reserve).
 
-| Strom | Coverage über die bisher gesehenen Muster (1…14) | Endstand (Mittel) |
+| Stream | Coverage over the patterns seen so far (1…14) | Final (mean) |
 |-------|--------------------------------------------------|-------------------|
-| **MIT** Homöostase | 1 2 3 4 5 6 7 8 9 9 10 8 10 13 — folgt der Diagonale | **~10/14** |
-| OHNE (Kontrolle)   | 1 2 3 4 5 5 6 6 6 5 5 6 6 6 — gedeckelt | ~6/14 |
+| **WITH** homeostasis | 1 2 3 4 5 6 7 8 9 9 10 8 10 13 — follows the diagonal | **~10/14** |
+| WITHOUT (control)   | 1 2 3 4 5 5 6 6 6 5 5 6 6 6 — capped | ~6/14 |
 
-Unter Kapazitätsdruck (14 Muster, nur 50 Neuronen) **erweitert das Hirn mit Rekrutierung sein
-Wissen kontinuierlich** und hält ~10 Konzepte; ohne den Mechanismus überschreiben neue Muster
-die alten und es bleibt bei ~6. Das ist die Kernfähigkeit eines kontinuierlich lernenden
-Hirns — *dazulernen, ohne zu verlernen* — mit rein lokalen Regeln sichtbar gemacht.
+Under capacity pressure (14 patterns, only 50 neurons) the **brain continually expands its
+knowledge through recruitment** and holds ~10 concepts; without the mechanism, new patterns
+overwrite the old ones and it stays at ~6. That is the core ability of a continually learning
+brain — *learning more without unlearning* — made visible with purely local rules.
 
-## Phase J: Das VERKÖRPERTE Hirn — ein Tierchen lernt zu leben — validiert
+## Phase J: The EMBODIED brain — a little creature learns to live — validated
     docker compose run --rm build ./build/axo --phase J
 
-Der Höhepunkt: kein Einzelmechanismus mehr, sondern **alles zusammen in einem lebenden Loop**.
-Ein Tierchen lebt in einer 7×7-Welt und lernt in **einem durchgehenden Leben** (24 000 Schritte,
-kein Episoden-Reset) aus den Folgen seiner **eigenen** Handlungen zu jagen — rein lokal:
+The high point: no longer a single mechanism, but **everything together in one living loop**. A
+little creature lives in a 7×7 world and learns over **one continuous life** (24,000 steps, no
+episode reset) to hunt from the consequences of its **own** actions — purely local:
 
-    Sinnesareal (egozentrische Ortszellen: wo ist Futter relativ zu mir?)
-      → Motorareal (4 Aktionen, Winner-take-all)
-      → Belohnung beim Näherkommen/Fressen → reward-modulierte Plastizität (R-STDP)
+    sensory area (egocentric place cells: where is food relative to me?)
+      → motor area (4 actions, winner-take-all)
+      → reward on approaching/eating → reward-modulated plasticity (R-STDP)
 
-| | Futter pro 3000 Schritte |
+| | Food per 3000 steps |
 |---|---|
-| Zufalls-Baseline (ungelernt) | **4** |
-| Leben (lernt): 143 → 434 → 441 → 415 → 420 → 394 → 365 → 380 | **~400** |
+| random baseline (untrained) | **4** |
+| life (learning): 143 → 434 → 441 → 415 → 420 → 394 → 365 → 380 | **~400** |
 
-Das Tierchen startet praktisch hilflos (≈ Zufall) und lernt von selbst zu jagen — die Futterrate
-steigt um den **Faktor ~95**. Am Lebensende löst es greedy **97,7 % aller** Start/Futter-Lagen,
-hat also die *Regel* „bewege dich zum Futter" gelernt, nicht bloß einen Weg. **Wahrnehmen,
-Handeln und Lernen in einem einzigen, kontinuierlichen, rein lokalen Loop** — kein Backprop,
-kein zentraler Optimizer, kein Reset. Damit das Tierchen nicht dauerhaft in einer seltenen
-Politik-Falle hängenbleibt, „verdirbt" Futter nach einer Weile (taucht neu auf) — der Rest ist
-das, was das Hirn aus eigenem Erleben aufbaut.
+The creature starts essentially helpless (≈ random) and learns to hunt by itself — the food rate
+rises by a **factor of ~95**. At the end of life it greedily solves **97.7% of all** start/food
+configurations, so it has learned the *rule* "move toward the food," not just one path.
+**Perceiving, acting and learning in a single, continuous, purely local loop** — no backprop, no
+central optimizer, no reset. So that the creature doesn't stay stuck forever in a rare policy
+trap, food "spoils" after a while (reappears) — the rest is what the brain builds from its own
+experience.
 
-## Phase K: Sehen & Handeln — das Wesen lernt seine Wahrnehmung (Stufe 1) — validiert
+## Phase K: Vision & action — the being learns its perception (stage 1) — validated
     docker compose run --rm build ./build/axo --phase K
 
-Statt einer fest verdrahteten Ortszell-Codierung lernt das Wesen seine **Wahrnehmung selbst** —
-und handelt darauf. Aus der egozentrischen Netzhaut (wo ist das Futter relativ zu mir?)
-organisieren sich **zwei getrennte räumliche Kanäle** per STDP: ein **x-Areal** über die Spalten
-(Futter links/rechts), ein **y-Areal** über die Zeilen (oben/unten). Jedes bildet rein
-unüberwacht eine eigene **Ortszell-Karte** (laterale Hemmung, keine Ermüdung). Eine „kritische
-Periode" entwickelt zuerst das Sehen (zufällige Exploration), dann lernt der Motor (R-STDP) auf
-dem **entwirrten, selbst-gelernten** Code zu jagen:
+Instead of a hard-wired place-cell encoding, the being learns its **perception by itself** — and
+acts on it. From the egocentric retina (where is the food relative to me?), **two separate
+spatial channels** self-organize via STDP: an **x-area** over the columns (food left/right) and a
+**y-area** over the rows (up/down). Each forms its own **place-cell map** purely unsupervised
+(lateral inhibition, no fatigue). A "critical period" first develops vision (random exploration),
+then the motor (R-STDP) learns to hunt on the **disentangled, self-learned** code:
 
-    Netzhaut → x-Areal (STDP-Ortszellen) ┐
-               y-Areal (STDP-Ortszellen) ┴→ Motor (4 Aktionen, R-STDP)
+    retina → x-area (STDP place cells) ┐
+             y-area (STDP place cells) ┴→ motor (4 actions, R-STDP)
 
-| | Futter pro 3000 Schritte |
+| | Food per 3000 steps |
 |---|---|
-| Zufalls-Baseline (ungelernt) | **3** |
-| Leben (lernt): 1 → 50 → 171 → 248 | **~156** |
+| random baseline (untrained) | **3** |
+| life (learning): 1 → 50 → 171 → 248 | **~156** |
 
-Das Wesen jagt auf seiner **selbst-gelernten Sicht** — Futterrate ~**52×** über Zufall, und greedy
-löst es **94 % aller** Start/Futter-Lagen. Der Schlüssel war die **Entwirrung**: eine *konjunktive*
-Sehkarte („Futter ist im NO-Feld") ist für eine einzelne lokale Motorschicht nicht steuerbar
-(dieselbe Wand wie bei tiefem Lernen, Phase F/G) — *getrennte* Achsen-Kanäle dagegen schon,
-genau wie die entwirrten Ortszellen in Phase J, nur dass die Wahrnehmung hier **gelernt** ist.
-Wahrnehmung **und** Steuerung, beides rein lokal, kein Backprop.
+The being hunts on its **self-learned vision** — food rate ~**52×** above random, and greedily it
+solves **94% of all** start/food configurations. The key was the **disentangling**: a
+*conjunctive* vision map ("food is in the NE cell") is not controllable by a single local motor
+layer (the same wall as in deep learning, Phase F/G) — *separate* axis channels, on the other
+hand, are, exactly like the disentangled place cells in Phase J, except that here the perception
+is **learned**. Perception **and** control, both purely local, no backprop.
 
-## Das lebende Wesen — `--live` (Stufe 0 + 1 vereint) — validiert
-    docker compose run --rm build ./build/axo --live      # eine Lebensphase; mehrfach aufrufen
+## The living being — `--live` (stages 0 + 1 unified) — validated
+    docker compose run --rm build ./build/axo --live      # one life phase; call it repeatedly
 
-Hier wird aus den Einzel-Phasen **ein einziges, kohärentes Wesen mit durchgehender Biografie**.
-Jeder Aufruf von `--live` ist eine Lebensphase: das Wesen **erwacht**, zeigt sein aktuelles
-Können, **lebt & lernt** 6000 Schritte, **schläft** und sichert seinen ganzen Zustand. Über
-Container-/Prozess-Neustarts hinweg macht es weiter, wo es war — der ganze Hirnzustand liegt in
-`being/` (`sx.bin`, `sy.bin`, `motor.bin`, `life.txt`; gitignored).
+Here the individual phases become **a single, coherent being with a continuous biography**. Each
+call of `--live` is one life phase: the being **awakens**, shows its current abilities, **lives &
+learns** for 6000 steps, **sleeps** and saves its entire state. Across container/process
+restarts it continues where it was — the whole brain state lives in `being/` (`sx.bin`, `sy.bin`,
+`motor.bin`, `life.txt`; gitignored).
 
-Es vereint alles Bisherige:
-- **lebt durchgehend** (Persistenz, Stufe 0) — kein Reset, eine fortlaufende Biografie (Alter,
-  Mahlzeiten, Lebensphasen),
-- **sieht mit selbst-gelernten Augen** (Stufe 1): bei der **Geburt** öffnet es „zum ersten Mal
-  die Augen" — zwei kritische Perioden entwickeln erst das Sehen, dann die Jagd-Fertigkeit,
-- **handelt** auf dieser Sicht und wird über sein Leben besser (R-STDP),
-- **lebt aus eigenem Hunger** (Stufe 1, Triebe): ein Energiehaushalt treibt es an; die Energie
-  ist Teil seiner Biografie und persistiert mit,
-- **exploriert aus Neugier** (Stufe 2): ist es *satt*, jagt es nicht stur weiter, sondern
-  **erkundet** seine Welt aus Habituations-Neugier — es deckt im Leben alle Zellen ab,
-- **meidet Gefahr**: eine Gefahrenzelle kostet Energie; nach dem ersten Schmerz **merkt** es sie
-  sich und meidet sie.
-- **kategorisiert Objekte mit geerdeten Symbolen & antizipiert** (Stufe 3 + Erwartung integriert):
-  Nahrung gibt es **nahrhaft** vs **giftig** (je distinkte Erscheinung). Ein bei der Geburt
-  **unüberwacht** gebildetes Symbol-Areal (Reinheit **1.0**, Template-Readout) erkennt den Typ; das
-  Wesen lernt aus seinen **Energie-Konsequenzen** den **Wert** jedes Symbols. Und es **wittert den
-  Typ schon beim Erscheinen** und läuft Giftiges **gar nicht erst an** (Antizipation, Phase X) — es
-  spart die Wege zum Gift. Dieses Wissen **persistiert**: geboren *naiv*, erwacht *erfahren*.
+It unifies everything so far:
+- **lives continuously** (persistence, stage 0) — no reset, an ongoing biography (age, meals,
+  life phases),
+- **sees with self-learned eyes** (stage 1): at **birth** it opens "its eyes for the first time" —
+  two critical periods first develop vision, then the hunting skill,
+- **acts** on this vision and gets better over its life (R-STDP),
+- **lives off its own hunger** (stage 1, drives): an energy budget drives it; the energy is part
+  of its biography and persists with it,
+- **explores out of curiosity** (stage 2): when *full*, it doesn't keep hunting doggedly but
+  **explores** its world out of habituation curiosity — it covers all cells over its life,
+- **avoids danger**: a hazard cell costs energy; after the first pain it **remembers** it and
+  avoids it.
+- **categorizes objects with grounded symbols & anticipates** (stage 3 + expectation integrated):
+  food comes as **nutritious** vs **poisonous** (each with a distinct appearance). A symbol area
+  formed **unsupervised** at birth (purity **1.0**, template readout) recognizes the type; the
+  being learns the **value** of each symbol from its **energy consequences**. And it **senses the
+  type already at appearance** and **doesn't even approach** poisonous food (anticipation, Phase X) —
+  it spares itself the trips to the poison. This knowledge **persists**: born *naive*, it awakens
+  *experienced*.
 
-Damit lebt es *reich*: **jagen wenn hungrig, erkunden wenn satt, Gefahr meiden, Gift schon am
-Erscheinen wittern und meiden** — aus Hunger, Neugier, gelernten Werten und Vorhersage, alles in
-einem Wesen. Der Antizipations-Gewinn ist **messbar**: über vier Leben steigen die Mahlzeiten
-86 → 108 → 121 → 122 (vorher ~57–74 ohne Wittern), während kaum noch Gift gefressen wird (~13/Leben,
-meist geboren-naiv/Erkundung) und ~190 giftige Futter pro Leben antizipativ gemieden werden — ohne
-hinzulaufen. Neugier (49/49) und Gefahr-Meiden bleiben dabei intakt. (Ehrlich: die Symbol-/Wert-
-Bindung nutzt dieselbe gelieferte Struktur wie Phase S/T/X; ein verhungerndes Wesen riskiert noch
-gelegentlich.)
+So it lives *richly*: **hunt when hungry, explore when full, avoid danger, sense and avoid poison
+already at appearance** — out of hunger, curiosity, learned values and prediction, all in one
+being. The anticipation gain is **measurable**: over four lives the meals rise
+86 → 108 → 121 → 122 (previously ~57–74 without sensing), while hardly any poison is eaten anymore
+(~13/life, mostly born-naive/exploration) and ~190 poisonous foods per life are anticipatorily
+avoided — without walking up to them. Curiosity (49/49) and danger avoidance stay intact along the
+way. (Honestly: the symbol/value binding uses the same supplied structure as Phase S/T/X; a
+starving being still takes the occasional risk.)
 
-Beleg (getrennte Prozess-Neustarts): das Wesen **erwacht im Zustand, in dem es einschlief**:
+Evidence (separate process restarts): the being **awakens in the state in which it fell asleep**:
 
-| Leben | erwacht | Mahlzeiten (hungrig/satt) | erkundet | Gefahr (früh→spät) |
+| Life | awakens | meals (hungry/full) | explored | danger (early→late) |
 |-------|---------|---------------------------|----------|--------------------|
-| 1 (Geburt) | voll | 96 (86 / 10) | **49/49** | 1 → **0** |
-| 2 | hungrig (8) | 112 (95 / 17) | 49/49 | 1 → 0 |
+| 1 (birth) | full | 96 (86 / 10) | **49/49** | 1 → **0** |
+| 2 | hungry (8) | 112 (95 / 17) | 49/49 | 1 → 0 |
 
-Es jagt v.a. wenn hungrig, **erkundet seine ganze Welt** wenn satt, und **lernt die Gefahr zu
-meiden** (tritt einmal drauf, dann nie wieder). Die frühere reine Hunger-Version:
+It hunts mainly when hungry, **explores its whole world** when full, and **learns to avoid the
+danger** (steps on it once, then never again). The earlier pure-hunger version:
 
-| Leben | erwacht mit | gefressen (hungrig/satt) | schläft mit |
+| Life | awakens with | eaten (hungry/full) | sleeps with |
 |-------|-------------|--------------------------|-------------|
-| 1 (Geburt) | voll | 117 (110 / 7) | 50 (satt) |
-| 2 | 50 (satt) | 150 (127 / 23) | 38 (hungrig) |
+| 1 (birth) | full | 117 (110 / 7) | 50 (full) |
+| 2 | 50 (full) | 150 (127 / 23) | 38 (hungry) |
 
-Ein Wesen, das **lebt, sieht, sich erinnert und aus eigenem Antrieb handelt** — alles aus eigener
-Erfahrung, rein lokal gelernt. Das Fundament, an das die nächsten Stufen andocken (`ROADMAP.md`).
+A being that **lives, sees, remembers and acts on its own drive** — all from its own experience,
+learned purely locally. The foundation that the next stages dock onto (`ROADMAP.md`).
 
-### Zuschauen — `--watch`
+### Watching — `--watch`
     docker compose run --rm build ./build/axo --watch
 
-Schaut **Axo**, dem lebenden Wesen, in Echtzeit zu (farbiges ASCII, englische Anzeige, ein Frame
-pro Schritt) — in seiner **12×10-Welt** mit **drei Gefahrenzellen** (jede wird einzeln durch
-Schmerz gelernt). Es lädt **sofort dein gespeichertes Wesen** (aus
-`being/`) — sonst wird eins geboren (mit sichtbarem Fortschritt). **Strg-C** beendet jederzeit
-sauber — und die Session zählt zu Axos EINEM Leben: Hirn, Wertgedächtnis und Alter werden nach
-`being/` gesichert. Beim Zuschauen lernt es **weiter** (R-STDP-Motor beim Jagen, Futterwert aus
-der Konsequenz — auch Gift schmeckt jetzt wie in `--live`: Energie runter, Wert gelernt).
+Watch **Axo**, the living being, in real time (colored ASCII, English display, one frame per
+step) — in its **12×10 world** with **three hazard cells** (each learned individually through
+pain). It **immediately loads your saved being** (from `being/`) — otherwise one is born (with
+visible progress). **Ctrl-C** exits cleanly at any time — and the session counts toward Axo's ONE
+life: brain, value memory and age are saved to `being/`. While you watch, it keeps **learning**
+(R-STDP motor while hunting, food value from the consequence — poison now tastes the same as in
+`--live` too: energy down, value learned).
 
-Sichtbar ist die ganze Welt **und das Hirn**:
+Visible is the whole world **and the brain**:
 
 ```
    Axo — a living being   age 12640  step 25  meals 2 (lifetime 96)
@@ -227,271 +226,268 @@ Sichtbar ist die ganze Welt **und das Hirn**:
                                Drive: hunger [######----] -> HUNT
 ```
 
-Man sieht alles: **Energie/Hunger**, **Jagen** vs **neugieriges Erkunden** (wenn satt), die **Gefahr**
-(`!`, die es meidet), und vor allem die **Antizipation** — erscheint giftiges Futter, blinkt kurz ein
-`x` mit „smells POISON — refuses to even go there". Im **Hirn-Panel** feuern live die Augen-Ortszellen
-(Futterrichtung), die Motor-Aktionsneuronen (Gewinner markiert), das Geruchs-/Wert-Symbol (GOOD/TOXIC)
-und der Hunger-Trieb.
+You see everything: **energy/hunger**, **hunting** vs **curious exploring** (when full), the
+**danger** (`!`, which it avoids), and above all the **anticipation** — when poisonous food
+appears, an `x` briefly blinks with "smells POISON — refuses to even go there". In the **brain
+panel** the eye place cells (food direction) fire live, along with the motor action neurons
+(winner marked), the smell/value symbol (GOOD/TOXIC) and the hunger drive.
 
-> Hinweis: `--live` und `--watch` teilen sich Weltgröße (12×10) und Hirn (48 Ortszellen je
-> Seh-Achse, 8 Symbol-Neuronen). Ein älteres Wesen aus einer kleineren Welt passt nicht auf
-> die neue Netzhaut und wird beim ersten Start neu geboren.
+> Note: `--live` and `--watch` share world size (12×10) and brain (48 place cells per vision
+> axis, 8 symbol neurons). An older being from a smaller world doesn't fit the new retina and is
+> reborn on the first start.
 >
-> **Warum nicht größer?** Das *Perzept* skaliert (Futterrichtung ist selbst bei 21×21 noch zu
-> 0.95 linear dekodierbar), aber der lokale R-STDP-*Motor* (im Kern REINFORCE) erreicht jenseits
-> ~12×10 keine Jagd-Kompetenz mehr — eine ehrliche, offene Forschungs-Wand (Details in
-> `ROADMAP.md`, Abschnitt „Motor-Skalierung").
+> **Why not bigger?** The *percept* scales (food direction is still linearly decodable to 0.95
+> even at 21×21), but the local R-STDP *motor* (REINFORCE at its core) no longer reaches hunting
+> competence beyond ~12×10 — an honest, open research wall (details in `ROADMAP.md`, section
+> "Motor scaling").
 
-## Phase S: Geerdete Symbole (Stufe 3) — validiert
+## Phase S: Grounded symbols (stage 3) — validated
     docker compose run --rm build ./build/axo --phase S
 
-Erster Schritt zu **Symbolen, die in der eigenen Erfahrung verankert sind** — kein LLM-Sprech,
-sondern ein diskretes inneres Token, das eine **nichtlineare Kategorie handlungsfähig** macht.
-Aufgabe: ein Objekt hat zwei Sinnesmerkmale (verrauscht über die Retina kodiert); die Kategorie
-ANNÄHERN/MEIDEN ist `Merkmal1 XOR Merkmal2` — also **nicht linear** aus den Rohsinnen lesbar.
+First step toward **symbols anchored in one's own experience** — no LLM talk, but a discrete
+inner token that makes a **nonlinear category actionable**. Task: an object has two sensory
+features (encoded noisily over the retina); the APPROACH/AVOID category is
+`feature1 XOR feature2` — i.e. **not linearly** readable from the raw senses.
 
-**Ehrliche Metrik, vorweg festgelegt** (nicht fakebar):
+**Honest metric, fixed in advance** (not fakeable):
 
-| | gemessen | Ergebnis |
+| | measured | result |
 |---|---|---|
-| **M1** Emergenz & Entsprechung | Reinheit / NMI Token↔Kombi (Labels nur zur Auswertung) | **0.99 / 0.95** ✓ |
-| **M2** kausale Erdung — Symbol-Agent | Korrekt-Aktionsrate | **0.99** ✓ |
-| **M2** Ablation — Roh-Agent (linear) | dito | 0.52 (Zufall) |
-| **M2** Kontrolle — Zufalls-Token-Agent | dito | 0.51 (Zufall) |
+| **M1** emergence & correspondence | purity / NMI token↔combo (labels only for evaluation) | **0.99 / 0.95** ✓ |
+| **M2** causal grounding — symbol agent | correct-action rate | **0.99** ✓ |
+| **M2** ablation — raw agent (linear) | ditto | 0.52 (random) |
+| **M2** control — random-token agent | ditto | 0.51 (random) |
 
-**Bestanden — und beide Hürden zählen:**
-- Zwei Merkmals-Areale organisieren sich **unüberwacht** (STDP + WTA + abklingende Habituation) je
-  einen sauberen Detektor pro Merkmalswert (Reinheit 0.99). Token = gebundenes Paar der Gewinner.
-- Der **Roh-Agent bei 0.52** beweist: die Kategorie ist *echt nichtlinear* — ohne Symbol nicht
-  handelbar. Der **Zufalls-Token bei 0.51** beweist: es ist die **Bedeutung** des Tokens, nicht
-  bloß „ein zusätzlicher Eingang". Der **Symbol-Agent löst die Aufgabe (0.99)**.
+**Passed — and both hurdles count:**
+- Two feature areas self-organize **unsupervised** (STDP + WTA + decaying habituation) one clean
+  detector per feature value each (purity 0.99). Token = bound pair of the winners.
+- The **raw agent at 0.52** proves: the category is *genuinely nonlinear* — not actionable without
+  a symbol. The **random token at 0.51** proves: it's the **meaning** of the token, not just "an
+  extra input". The **symbol agent solves the task (0.99)**.
 
-**Ehrlich zur Reichweite:** die *Merkmals*-Detektoren **emergieren** (unüberwacht); die **Bindung**
-der beiden zu einem Kombi-Token ist als quantisierter Index **geliefert** — derselbe „entwirren +
-quantisierter Relais"-Bias wie die x/y-Achsen beim Sehen (Phase K) und die Paarung in Phase Pc. Die
-XOR-Nichtlinearität löst der Motor über das saubere Token. Lehre aus dem Bauweg (4 Anläufe): das
-Monopol kompetitiver Spiking-Zellen bricht erst die **abklingende** Habituation (`tau_theta≈1500`,
-wie Phase I), und die Aktionsauswahl braucht den **raten-basierten `LinReadout`** statt eines
-2-Neuronen-Spiking-WTA (WTA-Pathologie, wie Phase F/Pc) — beide Fixe kamen aus den eigenen Befunden.
+**Honest about the scope:** the *feature* detectors **emerge** (unsupervised); the **binding** of
+the two into a combo token is **supplied** as a quantized index — the same "disentangle +
+quantized relay" bias as the x/y axes in vision (Phase K) and the pairing in Phase Pc. The motor
+solves the XOR nonlinearity via the clean token. Lesson from the build path (4 attempts): the
+monopoly of competitive spiking cells is only broken by the **decaying** habituation
+(`tau_theta≈1500`, like Phase I), and action selection needs the **rate-based `LinReadout`**
+instead of a 2-neuron spiking WTA (WTA pathology, like Phase F/Pc) — both fixes came out of the
+project's own findings.
 
-## Phase T: Sequenzen (Stufe 4) — validiert
+## Phase T: Sequences (stage 4) — validated
     docker compose run --rm build ./build/axo --phase T
 
-Vom *einzelnen* Symbol (Stufe 3) zur **zeitlichen Sequenz**. Aufgabe über **3 Symbole** {A,B,C}:
-`go = (Symbol2 == Nachfolger(Symbol1))` im Zyklus A→B→C→A. Das hängt von **beiden** Symbolen **und
-ihrer Reihenfolge** ab (z.B. `AB` → go, `BA` → nein).
+From the *single* symbol (stage 3) to the **temporal sequence**. Task over **3 symbols** {A,B,C}:
+`go = (symbol2 == successor(symbol1))` in the cycle A→B→C→A. This depends on **both** symbols **and
+their order** (e.g. `AB` → go, `BA` → no).
 
-| Agent | sieht | Korrektrate |
+| Agent | sees | correct rate |
 |-------|-------|-------------|
-| **Sequenz** (geordnetes Token `[tok1·S+tok2]`) | beide Symbole + Reihenfolge | **0.99** ✓ |
-| gedächtnislos | nur das zweite Symbol | 0.46 |
-| Beutel | beide Symbole, *ohne* Reihenfolge | 0.53 |
+| **sequence** (ordered token `[tok1·S+tok2]`) | both symbols + order | **0.99** ✓ |
+| memoryless | only the second symbol | 0.46 |
+| bag | both symbols, *without* order | 0.53 |
 
-**Bestanden — und beide Ablationen zählen:** Der Sequenz-Agent löst die Regel (0.99), während beide
-Kontrollen klar scheitern (sogar unter den trivialen Basiswert): der **gedächtnislose** Agent braucht
-das **Gedächtnis** an das erste Symbol, der **Beutel**-Agent die **Reihenfolge**.
+**Passed — and both ablations count:** the sequence agent solves the rule (0.99), while both
+controls clearly fail (even below the trivial baseline): the **memoryless** agent needs the
+**memory** of the first symbol, the **bag** agent needs the **order**.
 
-**Der Schlüssel, der >2 Symbole knackte (Reinheit 0.64 → 0.99):** Lernen und Auslesen **trennen**.
-Die Rezeptivfelder entstehen per Spiking-STDP+WTA+Habituation (emergent), aber das **Auslesen** des
-Tokens läuft über einen **deterministischen Template-Match** (`argmax_j w_j·input` über die gelernten
-Felder), *nicht* über ein spikendes argmax — letzteres wird durch die im Fenster akkumulierende
-Habituation destabilisiert, was bei >2 Moden zusammenbricht. Mit der Entkopplung (+ Zellen ~4·K)
-clustert das Areal 3 Moden sauber (Reinheit **0.99**).
+**The key that cracked >2 symbols (purity 0.64 → 0.99):** **separating** learning from readout.
+The receptive fields arise via spiking STDP+WTA+habituation (emergent), but the token **readout**
+runs through a **deterministic template match** (`argmax_j w_j·input` over the learned fields),
+*not* through a spiking argmax — the latter is destabilized by the habituation accumulating within
+the window, which collapses at >2 modes. With the decoupling (+ cells ~4·K) the area clusters 3
+modes cleanly (purity **0.99**).
 
-**Ehrlich zur Reichweite:** Die *Bindung* der zwei Zeitschritte zu einem geordneten Token ist
-geliefertes **Zeit-Slotting** (Register „erst/dann", wie das Merkmals-Slotting in S). Und: **K=4+
-degradiert noch** (Reinheit ~0.67–0.71 selbst mit mehr Zellen) — das Coverage-Problem der kompetitiven
-Cluster-Bildung wächst mit K; K≥4 sauber zu bekommen (Init-Seeding / Conscience-Tuning) ist offene
-Arbeit. Belegt: **K=2 und K=3 sauber, K≥4 offen.**
+**Honest about the scope:** the *binding* of the two time steps into an ordered token is supplied
+**time slotting** (a "first/then" register, like the feature slotting in S). And: **K=4+ still
+degrades** (purity ~0.67–0.71 even with more cells) — the coverage problem of competitive cluster
+formation grows with K; getting K≥4 clean (init seeding / conscience tuning) is open work. Shown:
+**K=2 and K=3 clean, K≥4 open.**
 
-## Phase X: Zeitliche Erwartung / Antizipation — validiert
+## Phase X: Temporal expectation / anticipation — validated
     docker compose run --rm build ./build/axo --phase X
 
-Von der Sequenz zur **Vorhersage**: ein **Hinweis** (A/B) beim Erscheinen des Futters sagt dessen
-**Wert** voraus (A → nahrhaft, B → giftig). Das Futter ist erst nach einem Weg erreichbar — der
-Hinweis liegt in der **Vergangenheit**, die Entscheidung in der **Gegenwart**, und die Erscheinung
-bei Ankunft ist **nicht** wertvorhersagend. Nur wer den Hinweis über die Zeitlücke **hält**, kann
-antizipativ richtig entscheiden.
+From the sequence to **prediction**: a **cue** (A/B) at the appearance of the food predicts its
+**value** (A → nutritious, B → poisonous). The food is only reachable after a path — the cue lies
+in the **past**, the decision in the **present**, and the appearance on arrival is **not**
+value-predictive. Only by **holding** the cue across the time gap can one decide correctly in
+anticipation.
 
-| Agent | Entscheidet aus | Korrektrate |
+| Agent | decides from | correct rate |
 |-------|-----------------|-------------|
-| **Erwartung** (hält den vergangenen Hinweis) | Vergangenheit | **1.00** ✓ |
-| gedächtnislos | nur der (nicht-vorhersagenden) Gegenwart | 0.48 (Zufall) |
+| **expectation** (holds the past cue) | the past | **1.00** ✓ |
+| memoryless | only the (non-predictive) present | 0.48 (random) |
 
-Hinweis-Symbol-Reinheit **1.00** (unüberwacht, Template-Readout). **Bestanden:** der Erwartungs-Agent
-handelt **aus Vorhersage** (1.00), der gedächtnislose bleibt bei Zufall — die wertrelevante Information
-lag in der **Vergangenheit**, also ist Arbeitsgedächtnis nötig. **Ehrlich zur Reichweite:** der
-Wert-aus-Konsequenz wird gelernt; das **Halten** des Hinweises ist ein gelieferter Latch (Register,
-wie das Zeit-Slotting in T). Dies ist der validierte *Mechanismus* — die Einbettung ins lebende
-`--live`-Wesen (Gift schon am Erscheinen meiden, ohne hinzulaufen) ist der nächste Schritt.
+Cue-symbol purity **1.00** (unsupervised, template readout). **Passed:** the expectation agent
+acts **from prediction** (1.00), the memoryless one stays at random — the value-relevant
+information lay in the **past**, so working memory is needed. **Honest about the scope:** the
+value-from-consequence is learned; **holding** the cue is a supplied latch (a register, like the
+time slotting in T). This is the validated *mechanism* — embedding it into the living `--live`
+being (avoiding poison already at appearance, without walking up to it) is the next step.
 
-## Phase L: Innere Triebe — das Wesen handelt aus eigenem Antrieb — validiert
+## Phase L: Inner drives — the being acts on its own drive — validated
     docker compose run --rm build ./build/axo --phase L
 
-Der Schritt vom *dressierten* Jäger (Designer-Belohnung „näher = gut") zum Wesen mit **eigenem
-Antrieb**. Es bekommt einen **Energie-/Hunger-Haushalt**: Energie sinkt mit jedem Schritt
-(Stoffwechsel), Fressen füllt sie auf. Der Antrieb entsteht **intern** aus dem Hunger —
-biologisch **incentive salience**: ist das Wesen *satt*, ist Futter kaum reizvoll (Netzhaut
-dunkel) → es jagt nicht; wird es *hungrig*, leuchtet Futter auf → es jagt. Eine kritische
-Periode lernt zuerst die Jagd-*Fertigkeit* (volle Salienz), danach steuert der *Trieb* das
-Verhalten.
+The step from the *trained* hunter (designer reward "closer = good") to a being with **its own
+drive**. It gets an **energy/hunger budget**: energy drops with every step (metabolism), eating
+refills it. The drive arises **internally** from the hunger — biologically **incentive
+salience**: when the being is *full*, food is barely appealing (retina dark) → it doesn't hunt;
+when it gets *hungry*, food lights up → it hunts. A critical period first learns the hunting
+*skill* (full salience), after which the *drive* steers the behavior.
 
-| | Energie (Mittel) | Hungersnöte (früh→spät) | frisst hungrig vs satt |
+| | energy (mean) | famines (early→late) | eats hungry vs full |
 |---|---|---|---|
-| **MIT Trieb** | **48** (gesunde Mitte) | **14 → 6** (lernt zu überleben) | **0.049 vs 0.010** (~5× mehr wenn hungrig) |
-| ohne Trieb | 95 (überfrisst) | 0 → 0 | 0.088 vs 0.149 (zustandsblind) |
+| **WITH drive** | **48** (healthy middle) | **14 → 6** (learns to survive) | **0.049 vs 0.010** (~5× more when hungry) |
+| without drive | 95 (overeats) | 0 → 0 | 0.088 vs 0.149 (state-blind) |
 
-Das Trieb-Wesen **reguliert sich selbst**: es hält seine Energie in einer gesunden Mitte und
-frisst v.a. *wenn es hungrig ist* — kein designtes Belohnungssignal mehr, das Verhalten
-entspringt einem **inneren Bedürfnis**. Das Wesen ohne Trieb überfrisst sich stur. Ein Schritt
-Richtung „Selbst": das Wesen handelt aus sich heraus.
+The drive being **regulates itself**: it keeps its energy in a healthy middle and eats mainly
+*when it is hungry* — no more designed reward signal, the behavior springs from an **inner need**.
+The being without a drive doggedly overeats. A step toward the "self": the being acts of its own
+accord.
 
-## Phase P: Tiefe-erzwingende Aufgabe (Parität) — Befund: die Mehrschicht-Wand
+## Phase P: Depth-forcing task (parity) — finding: the multilayer wall
     docker compose run --rm build ./build/axo --phase P
 
-Ein **kontrollierter Tiefen-Test** statt MNIST (das fast linear ist und Tiefe nie *braucht*).
-N-Bit-**Parität** (XOR über N Bits) ist linear unlösbar, und mit kleiner Hidden-Breite scheitert
-auch *eine* Schicht bei größerem N — die „freie Straße", auf der ein Tiefennutzen überhaupt
-sichtbar werden *kann*. Gemessen mit dem **richtigen Lineal**: der **Trennbarkeit** des
-Hidden-Codes (Offline-Perzeptron), nicht dem verrauschten spikenden Readout.
+A **controlled depth test** instead of MNIST (which is nearly linear and never *needs* depth).
+N-bit **parity** (XOR over N bits) is linearly unsolvable, and with a small hidden width even
+*one* layer fails at larger N — the "open road" on which a depth benefit *can* become visible at
+all. Measured with the **right ruler**: the **separability** of the hidden code (offline
+perceptron), not the noisy spiking readout.
 
-| N (Kombis) | flach (linear) | 1-Hidden | 2-Hidden (schichtweise) |
+| N (combos) | flat (linear) | 1-hidden | 2-hidden (layer-wise) |
 |------------|----------------|----------|--------------------------|
-| 2 (XOR)    | 2/4 (fehl) | **4/4** (löst) | – |
-| 4 (Parität)| 8/16 | **5/16** (fehl) | **6/16** (fehl) |
+| 2 (XOR)    | 2/4 (fail) | **4/4** (solves) | – |
+| 4 (parity)| 8/16 | **5/16** (fail) | **6/16** (fail) |
 
-**Zwei Befunde, sauber belegt:**
-1. **Die Aufgabe erzwingt Tiefe:** dieselbe 1-Hidden-Schicht, die XOR voll löst (**4/4**), scheitert
-   an 4-Bit-Parität (**5/16**, unter Zufall). Eine Schicht reicht nicht.
-2. **Die spikende Mehrschicht-Kopplung liefert die Tiefe NICHT:** die zweite Schicht fängt den
-   Einbruch nicht auf (6/16 ≈ 5/16). „Tiefe hilft" ist hier *nicht* demonstrierbar — nicht weil
-   die Bühne fehlt, sondern weil die **Kopplungswand real ist**.
+**Two findings, cleanly shown:**
+1. **The task forces depth:** the same 1-hidden layer that fully solves XOR (**4/4**) fails at
+   4-bit parity (**5/16**, below random). One layer is not enough.
+2. **The spiking multilayer coupling does NOT deliver the depth:** the second layer doesn't catch
+   the drop (6/16 ≈ 5/16). "Depth helps" is *not* demonstrable here — not because the stage is
+   missing, but because the **coupling wall is real**.
 
-**Methodische Lehre** (teuer gelernt): der *behavioral*-Readout verkauft eine funktionierende
-Schicht unter Wert — er zeigt für XOR nur 2/4 (50 %), obwohl der Hidden-Code **4/4-trennbar**
-ist. Erst die Separierbarkeits-Messung deckt auf, was wirklich gelernt wurde; eine einzelne
-verrauschte Zahl kann in die Irre führen. Zusammen mit Phase F/G ist „echtes Tiefenlernen" bei
-**einer** gelernten Schicht erreicht; **mehrschichtig** bleibt die offene Forschungswand.
+**Methodological lesson** (learned the hard way): the *behavioral* readout sells a working layer
+short — it shows only 2/4 (50%) for XOR, even though the hidden code is **4/4-separable**. Only
+the separability measurement reveals what was really learned; a single noisy number can mislead.
+Together with Phase F/G, "real deep learning" is achieved with **one** learned layer;
+**multilayer** remains the open research wall.
 
-## Phase Pc: Kompositionelle Tiefe — knackt Parität-4 (16/16)
+## Phase Pc: Compositional depth — cracks parity-4 (16/16)
     docker compose run --rm build ./build/axo --phase Pc
 
-Die Mehrschicht-Wand (Phase P) durch **Zerlegung** geknackt:
-`Parität-4 = XOR(XOR(b0,b1), XOR(b2,b3))` — zwei XOR-**Module** (je auf *einem* Bit-Paar) plus ein
-spikender **Kombinierer**, dieselbe „entwirren"-Lehre wie beim Sehen (Phase K). Die Zerlegung
-(Paarung + Sub-Ziele) ist der *gelieferte* induktive Bias, wie die x/y-Achsen beim Sehen.
+The multilayer wall (Phase P) cracked through **decomposition**:
+`parity-4 = XOR(XOR(b0,b1), XOR(b2,b3))` — two XOR **modules** (each on *one* bit pair) plus a
+spiking **combiner**, the same "disentangle" lesson as in vision (Phase K). The decomposition
+(pairing + subgoals) is the *supplied* inductive bias, like the x/y axes in vision.
 
-| Weg | Ergebnis |
+| Path | Result |
 |-----|----------|
-| Modul A / B (XOR auf je 1 Paar) | 4/4 / 4/4 |
-| Ensemble-Relais A / B (Mehrheit über Module) | `[0110]` / `[0110]` (sauber) |
-| **B) Kombinierer über gelernte Module → quantisierter Relais** | **16/16 behavioral, 16/16 separierbar** |
-| C) Orakel-Relais `[0110]` (Kontrolle) | 16/16 separierbar (12/16 behav., Readout-Seed) |
-| A) Kombinierer über **verteilten** Code `[codeA\|codeB]` | **6/16** (scheitert) |
+| module A / B (XOR on 1 pair each) | 4/4 / 4/4 |
+| ensemble relay A / B (majority over modules) | `[0110]` / `[0110]` (clean) |
+| **B) combiner over learned modules → quantized relay** | **16/16 behavioral, 16/16 separable** |
+| C) oracle relay `[0110]` (control) | 16/16 separable (12/16 behav., readout seed) |
+| A) combiner over **distributed** code `[codeA\|codeB]` | **6/16** (fails) |
 
-**Der echte Pfad löst Parität-4 mit 16/16** (gelernte XOR-Module → Ensemble-dekodierter Relais →
-spikender FA-Kombinierer; deterministisch reproduziert). Drei Zutaten sind nötig — und das ist der
-Ertrag:
+**The real path solves parity-4 with 16/16** (learned XOR modules → ensemble-decoded relay →
+spiking FA combiner; deterministically reproduced). Three ingredients are needed — and that is the
+payoff:
 
-1. **Robuste Basis-Operation.** Entscheidend war die **exakte Phase-F-XOR-Config** (16 aktive
-   Neuronen/Bit, `w_norm=0.2·N`, `present=60`). Mit einem schwachen Eingang (8/Bit, `w_norm=0.5·D`)
-   ist das Basis-XOR nur *marginal* separierbar und Komposition scheitert (8/16). **Die Wand war nie
-   „Tiefe", sondern die Robustheit der Basis-Operation.** Marginales XOR lässt sich nicht stapeln,
-   solides schon.
-2. **Quantisierter Inter-Areal-Relais.** Über den *verteilten* Code scheitert es weiter (A: 6/16) —
-   das Signal zwischen den Arealen **muss** ein quantisiertes Entscheidungs-Bit sein (wie
-   labeled-line-Spikes im Gehirn), kein roher distributed code. Ein **Ensemble** (Populationskodierung,
-   „viele Neuronen") macht das Relais-Bit zuverlässig sauber.
-3. **Kompositionelle Struktur** statt einer monolithischen Schicht, die das verschränkte Ganze
-   entwirren soll.
+1. **Robust base operation.** Decisive was the **exact Phase-F XOR config** (16 active
+   neurons/bit, `w_norm=0.2·N`, `present=60`). With a weak input (8/bit, `w_norm=0.5·D`) the base
+   XOR is only *marginally* separable and composition fails (8/16). **The wall was never "depth"
+   but the robustness of the base operation.** Marginal XOR can't be stacked, solid XOR can.
+2. **Quantized inter-area relay.** Over the *distributed* code it keeps failing (A: 6/16) — the
+   signal between the areas **must** be a quantized decision bit (like labeled-line spikes in the
+   brain), not a raw distributed code. An **ensemble** (population coding, "many neurons") makes
+   the relay bit reliably clean.
+3. **Compositional structure** instead of a monolithic layer that is supposed to disentangle the
+   entangled whole.
 
-> **Wie dieser Befund entstand (ehrlicher Forschungsbogen):** ein erster Lauf meldete „13/16 knackt
-> es" — **Artefakt** (Online-Readout kollabierte zu konstantem Relais `[1111]`, Offline-Probe
-> overfittete Rauschen). Korrektur ergab dann einen scheinbar *decisiven Negativbefund* (8/16, „XOR
-> fundamental marginal") — der aber **config-abhängig** war: mit dem schwachen Eingang. Erst die
-> **robuste Phase-F-Config** zeigte das wahre Bild: 16/16. Lehre an mich selbst: behavioral +
-> Orakel-Kontrolle + hohe Wiederholung gegen Mess-Artefakte — **und** Negativbefunde auf
-> Config-Abhängigkeit prüfen, bevor man sie „fundamental" nennt.
+> **How this finding came about (an honest research arc):** an initial run reported "13/16 cracks
+> it" — an **artifact** (the online readout collapsed to a constant relay `[1111]`, the offline
+> probe overfit noise). The correction then yielded an apparently *decisive negative finding*
+> (8/16, "XOR fundamentally marginal") — which was, however, **config-dependent**: with the weak
+> input. Only the **robust Phase-F config** revealed the true picture: 16/16. Lesson to myself:
+> behavioral + oracle control + high repetition against measurement artifacts — **and** check
+> negative findings for config dependence before calling them "fundamental".
 
-## Phase M: Emergente Neugier via Habituation (Stufe 2) — validiert
+## Phase M: Emergent curiosity via habituation (stage 2) — validated
     docker compose run --rm build ./build/axo --phase M
 
-Stufe 2: **intrinsische Motivation**, die aus einem **neuronalen Baustein emergiert** statt aus
-einem hand-codierten Zähler. Kein Futter, kein Ziel, keine Belohnung — die Neuheit ist die
-**Homöostase (Gewöhnung, `theta`)** in einem spikenden **Ortszell-Areal**: besuchte Orte
-*habituieren* (ihr Ortssignal wird schwach), das Wesen wird zum *un-habituierten* (Neuen)
-gezogen. Welt: zwei Räume, verbunden durch **eine einzige Tür**; Wände werden als Karte entdeckt.
+Stage 2: **intrinsic motivation** that **emerges from a neuronal building block** instead of a
+hand-coded counter. No food, no goal, no reward — the novelty is the **homeostasis (habituation,
+`theta`)** in a spiking **place-cell area**: visited places *habituate* (their place signal goes
+weak), and the being is drawn toward the *un-habituated* (the new). World: two rooms connected by
+**a single door**; walls are discovered as a map.
 
-| Schritt | 300 | 800 | 1500 | 6000 |
+| Step | 300 | 800 | 1500 | 6000 |
 |---------|-----|-----|------|------|
-| **neugierig** | 85 | **85** | 108 | 111 |
-| Zufall | 47 | 55 | 56 | 111 |
+| **curious** | 85 | **85** | 108 | 111 |
+| random | 47 | 55 | 56 | 111 |
 
-Das neugierige Wesen findet die Tür und deckt die Welt **viel schneller** ab als ein Zufalls-
-Wanderer, der **im Startraum gefangen** bleibt (@800: 85 vs 55 von 111 Zellen). Der **entscheidende
-emergente Zusatz**: weil Gewöhnung langsam **abklingt**, wird Altes wieder neu → das Wesen bleibt
-**lebenslang neugierig**. Im letzten Lebensdrittel besucht es noch **95 verschiedene Zellen** (vs
-56 beim Zufall) — es „beendet" die Exploration nie, sondern hält seine Welt frisch. Ein Zähler
-(monoton) könnte das nicht. Schön: *dieselbe* Homöostase, die in Phase I Wissen vor Vergessen
-schützt, treibt hier die Neugier.
+The curious being finds the door and covers the world **much faster** than a random wanderer that
+stays **trapped in the starting room** (@800: 85 vs 55 of 111 cells). The **decisive emergent
+addition**: because habituation slowly **decays**, the old becomes new again → the being stays
+**curious for life**. In the last third of its life it still visits **95 distinct cells** (vs 56
+for random) — it never "ends" the exploration but keeps its world fresh. A (monotonic) counter
+couldn't do that. Nicely: the *same* homeostasis that protects knowledge from forgetting in Phase
+I drives the curiosity here.
 
-**Ehrlich:** der Neuheits-**Antrieb** ist jetzt neuronal/emergent (Gewöhnung), und das lebenslange
-Verhalten folgt aus der `theta`-Abklingdynamik. Die Aktions-*Auswahl* vergleicht noch explizit die
-Gewöhnung der Nachbarzellen (kein reiner Spike-Reflex). Ein erster Versuch, das rein über einen
-R-STDP-Motor zu treiben, scheiterte lehrreich: eine reward-getriebene Politik **konvergiert** zu
-einer festen Gewohnheit und kann dann gerade *nicht* mehr explorieren — Neugier braucht eine nie
-festfrierende Triebkraft, und die liefert die abklingende Gewöhnung.
+**Honestly:** the novelty **drive** is now neuronal/emergent (habituation), and the lifelong
+behavior follows from the `theta` decay dynamics. The action *selection* still explicitly compares
+the habituation of the neighboring cells (not a pure spike reflex). A first attempt to drive this
+purely via an R-STDP motor failed instructively: a reward-driven policy **converges** to a fixed
+habit and then precisely *cannot* explore anymore — curiosity needs a never-freezing driving
+force, and the decaying habituation provides it.
 
-## Phase A: Agent lernt aus Belohnung (R-STDP) — validiert
-Assoziative Wahl: 4 Reize, 4 Aktionen, sofortige Belohnung. Lauf in Sekunden.
+## Phase A: Agent learns from reward (R-STDP) — validated
+Associative choice: 4 stimuli, 4 actions, immediate reward. Runs in seconds.
     docker compose run --rm build ./build/axo --phase A
 
-Ergebnis: gleitende Trefferquote steigt von ~25% (Zufall) auf ~99% — der Agent lernt
-per reward-modulierter Plastizität (Eligibility-Traces + globales Dopamin-Signal d(t)),
-die richtige Aktion je Reiz zu wählen. Zwei-Areal-Mini-Gehirn: sensorische Eingabe →
-motorisches Areal (Winner-take-all), Lernen über das Belohnungssignal. Nächste Stufe:
-verzögerte Belohnung (1D-Futtersuche).
+Result: the moving hit rate rises from ~25% (random) to ~99% — the agent learns, via
+reward-modulated plasticity (eligibility traces + global dopamine signal d(t)), to choose the
+right action per stimulus. Two-area mini-brain: sensory input → motor area (winner-take-all),
+learning via the reward signal. Next stage: delayed reward (1D food search).
 
-## Phase B: 1D-Futtersuche mit verzögerter Belohnung (R-STDP) — validiert
+## Phase B: 1D food search with delayed reward (R-STDP) — validated
     docker compose run --rm build ./build/axo --phase B
 
-Der Agent spürt seine Position auf einer Strecke (Futter in der Mitte), bewegt sich
-links/rechts und bekommt die Belohnung erst am Futter. Über Eligibility-Traces verteilt
-R-STDP die verzögerte Belohnung zurück auf die Schritte, die hinführten. Mit Lernraten-
-Annealing stabil ~99% Erfolg, mittlere Schritte ~2.3 (Optimum ~2.0). Erster Schritt mit
-temporalem Credit-Assignment; nächste Stufe: variable Futterposition / 2D.
+The agent senses its position on a track (food in the middle), moves left/right and only gets the
+reward at the food. Via eligibility traces, R-STDP distributes the delayed reward back onto the
+steps that led there. With learning-rate annealing it is stably ~99% successful, mean steps ~2.3
+(optimum ~2.0). First step with temporal credit assignment; next stage: variable food position /
+2D.
 
-## Phase D: variable Futterposition — Generalisierung (R-STDP) — validiert
+## Phase D: variable food position — generalization (R-STDP) — validated
     docker compose run --rm build ./build/axo --phase D
 
-Das Futter wechselt jede Episode. Der Agent nimmt Position UND Futter über zwei
-place-cell-Populationen wahr und lernt die relationale Regel „bewege dich zum Futter".
-Greedy-Eval über ALLE (Position×Futter)-Paare: **42/42 gelöst (100% Generalisierung)** —
-das Hirn lernt eine Regel, nicht nur eine Abbildung.
+The food changes every episode. The agent perceives position AND food via two place-cell
+populations and learns the relational rule "move toward the food". Greedy eval over ALL
+(position×food) pairs: **42/42 solved (100% generalization)** — the brain learns a rule, not just
+a mapping.
 
-Befund: Episodenweite Sparse-Belohnung scheitert hier (eine Zufallspolitik erreicht das
-Futter ohnehin ~50% → kein Lerngradient). Erst **Reward-Shaping** (Sofort-Belohnung pro
-Schritt: näher zum Futter = +1) gibt ein sauberes Signal. Klassisches RL-Prinzip,
-sichtbar gemacht.
+Finding: episode-wide sparse reward fails here (a random policy reaches the food ~50% of the time
+anyway → no learning gradient). Only **reward shaping** (immediate reward per step: closer to the
+food = +1) gives a clean signal. A classic RL principle, made visible.
 
-## Phase C: Selbstorganisation (synthetische Muster) — validiert
-Kein externer Datensatz nötig, Lauf in Sekunden.
-1. Lauf:     docker compose run --rm build ./build/axo --phase C
+## Phase C: Self-organization (synthetic patterns) — validated
+No external dataset needed, runs in seconds.
+1. Run:      docker compose run --rm build ./build/axo --phase C
 2. Heatmap:  docker compose run --rm viz bash -c "pip install -q -r viz/requirements.txt && python viz/plot_selectivity.py selectivity_phaseC.bin viz/out/selectivity.png"
 
-Ergebnis: das Netz organisiert seine Neuronen von selbst so, dass jedes der 6 Muster
-durch eigene, selektive Neuronen repräsentiert wird — `patterns_covered = 6/6`,
-`mean_selectivity ≈ 0.98`. Das ist der validierte Beweis, dass das Hirn aus einem
-rohen Spike-Strom unüberwacht Struktur bildet. Diese stabilisierten Lernparameter
-(laterale Hemmung + Gewichts-Normalisierung) gehen in Phase A (agentisch, R-STDP).
+Result: the network organizes its neurons by itself so that each of the 6 patterns is represented
+by its own selective neurons — `patterns_covered = 6/6`, `mean_selectivity ≈ 0.98`. This is the
+validated proof that the brain forms structure from a raw spike stream unsupervised. These
+stabilized learning parameters (lateral inhibition + weight normalization) carry over into Phase A
+(agentic, R-STDP).
 
-## Phase 3: unüberwachtes MNIST-Lernen (Infrastruktur, Tuning offen)
-1. MNIST nach `data/` legen (train-images-idx3-ubyte, train-labels-idx1-ubyte).
+## Phase 3: unsupervised MNIST learning (infrastructure, tuning open)
+1. Place MNIST in `data/` (train-images-idx3-ubyte, train-labels-idx1-ubyte).
 2. Training:    docker compose run --rm build ./build/axo --phase 3
-3. Felder:      docker compose run --rm viz bash -c "pip install -q -r viz/requirements.txt && python viz/plot_receptive_fields.py weights_phase3.bin viz/out/receptive_fields.png"
-4. Genauigkeit: docker compose run --rm build ./build/axo --phase 3-eval
+3. Fields:      docker compose run --rm viz bash -c "pip install -q -r viz/requirements.txt && python viz/plot_receptive_fields.py weights_phase3.bin viz/out/receptive_fields.png"
+4. Accuracy:    docker compose run --rm build ./build/axo --phase 3-eval
 
-Status: Pipeline läuft vollständig, aber Ziffernselektivität braucht noch Hyperparameter-
-Tuning (vgl. Phase C, wo die Lerndynamik auf kontrollierten Mustern sauber stabilisiert
-wurde). Aktuell Klassifikationsgenauigkeit auf Zufallsniveau — bewusst nicht weiter
-getunt, da der Fokus auf der agentischen Richtung (Phase A) liegt.
+Status: the pipeline runs fully, but digit selectivity still needs hyperparameter tuning (cf.
+Phase C, where the learning dynamics were cleanly stabilized on controlled patterns). Currently
+classification accuracy is at random level — deliberately not tuned further, since the focus is on
+the agentic direction (Phase A).

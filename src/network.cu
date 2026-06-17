@@ -51,16 +51,16 @@ std::vector<unsigned char> Network::post_spikes() const {
 }
 
 void Network::run_step(bool learn) {
-    // 1) Strom aus pre-Spikes
+    // 1) current from pre-spikes
     synapse_current(d_W_, d_pre_, d_I_, p_.n_post, p_.n_pre);
-    // 2) laterale Hemmung anhand vorheriger post-Spikes (Phase 2 aktiv via w_inh)
+    // 2) lateral inhibition based on previous post-spikes (phase 2 active via w_inh)
     lateral_inhibition(d_I_, d_post_, p_.n_post, p_.w_inh);
-    // 3) Neuronen-Update -> neue post-Spikes
+    // 3) neuron update -> new post-spikes
     lif_update(d_v_, d_theta_, d_I_, d_post_, p_.n_post, p_.lif);
-    // 4) Traces aktualisieren
+    // 4) update traces
     trace_update(d_pre_trace_, d_pre_, p_.n_pre, expf(-p_.lif.dt / p_.stdp.tau_pre));
     trace_update(d_post_trace_, d_post_, p_.n_post, expf(-p_.lif.dt / p_.stdp.tau_post));
-    // 5) Plastizität: R-STDP (Eligibility) oder direktes STDP
+    // 5) plasticity: R-STDP (eligibility) or direct STDP
     if (learn) {
         if (rstdp_mode_)
             rstdp_accumulate(d_elig_, d_pre_, d_post_, d_pre_trace_, d_post_trace_,

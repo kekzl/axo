@@ -1,64 +1,64 @@
-# Design: Drittes Areal / verstecktes Areal — XOR (Phase E)
+# Design: Third area / hidden area — XOR (Phase E)
 
-**Datum:** 2026-06-02
-**Status:** Genehmigt (Design), bereit für Plan
-**Vorgänger:** Phasen A/B/C/D auf `main`. Phase E gibt dem Hirn **Tiefe** — ein verstecktes Areal — und beweist seinen Nutzen an einer nachweislich nicht-linear separierbaren Aufgabe.
+**Date:** 2026-06-02
+**Status:** Approved (design), ready for plan
+**Predecessor:** Phases A/B/C/D on `main`. Phase E gives the brain **depth** — a hidden area — and proves its value on a demonstrably non-linearly-separable task.
 
-## 1. Ziel
+## 1. Goal
 
-Zeigen, dass ein **zweischichtiges Hirn** (verstecktes Areal + Motor-Areal) eine Aufgabe löst, die eine **einzelne Schicht beweisbar nicht** lösen kann. Damit erhält das Hirn die Fähigkeit, nicht-linear separierbare Funktionen und Zwischenrepräsentationen zu lernen — ohne Backpropagation, durch Komposition der zwei bereits bewiesenen Mechanismen (STDP-Selbstorganisation + R-STDP-Readout).
+Show that a **two-layer brain** (hidden area + motor area) solves a task that a **single layer provably cannot** solve. This gives the brain the ability to learn non-linearly-separable functions and intermediate representations — without backpropagation, through composition of the two already-proven mechanisms (STDP self-organization + R-STDP readout).
 
-## 2. Aufgabe: XOR (erzwingt Tiefe)
+## 2. Task: XOR (forces depth)
 
-- Zwei Merkmale A, B mit je zwei Werten. Eingabe N=64 = vier Subpopulationen `[A0 | A1 | B0 | B1]` (je 16 Neuronen).
-- Kombination (a,b) ∈ {0,1}² aktiviert `A_a` + `B_b` (immer 2 Subpopulationen aktiv, kein Null-Fall).
-- **Korrekte Aktion = a XOR b** (Aktion 1 wenn genau eines „1").
-- Belohnung sofort pro Trial: +1 wenn Aktion == XOR, sonst −1 (wie Phase A).
+- Two features A, B, each with two values. Input N=64 = four subpopulations `[A0 | A1 | B0 | B1]` (16 neurons each).
+- Combination (a,b) ∈ {0,1}² activates `A_a` + `B_b` (always 2 subpopulations active, no null case).
+- **Correct action = a XOR b** (action 1 if exactly one is "1").
+- Reward immediate per trial: +1 if action == XOR, otherwise −1 (as in Phase A).
 
-**Warum das Tiefe erzwingt:** Ein linearer Readout sieht `w[A_a] + w[B_b]`. Für XOR müssten die beiden „ungleich"-Fälle über beiden „gleich"-Fällen liegen — aber `(w[A0]+w[B1]) + (w[A1]+w[B0]) = (w[A0]+w[B0]) + (w[A1]+w[B1])` ist immer eine Identität. Eine Schicht **kann** XOR in dieser Kodierung nicht trennen.
+**Why this forces depth:** A linear readout sees `w[A_a] + w[B_b]`. For XOR, the two "unequal" cases would have to lie above both "equal" cases — but `(w[A0]+w[B1]) + (w[A1]+w[B0]) = (w[A0]+w[B0]) + (w[A1]+w[B1])` is always an identity. A single layer **cannot** separate XOR in this encoding.
 
-## 3. Architektur — drittes Areal durch Stapeln (kein Core-Umbau)
+## 3. Architecture — third area by stacking (no core rebuild)
 
-Zwei bestehende `Network`-Instanzen über die vorhandene `step_with_pre_spikes`-Schnittstelle:
+Two existing `Network` instances via the existing `step_with_pre_spikes` interface:
 
 ```
-Eingabe → [net1: N=64 → H=16, STDP]  → Hidden-Spikes → [net2: H=16 → A=2, R-STDP] → Aktion
-            verstecktes Areal,                            Motor-Areal,
-            unüberwacht (Phase-C-Mechanismus)             belohnt (Phase-A-Mechanismus)
+Input → [net1: N=64 → H=16, STDP]  → hidden spikes → [net2: H=16 → A=2, R-STDP] → action
+          hidden area,                                 motor area,
+          unsupervised (Phase-C mechanism)             rewarded (Phase-A mechanism)
 ```
 
-- **net1 (verstecktes Areal):** STDP + laterale Hemmung (WTA) + Normalisierung. Lernt unüberwacht, die 4 (überlappenden) Eingabe-Kombinationen auf distinkte Hidden-Neuronen aufzuteilen. Per WTA gewinnt pro Eingabe das am besten passende Hidden-Neuron (volle vs. halbe Übereinstimmung) → entwirrte, quasi-orthogonale Hidden-Repräsentation, in der XOR linear lesbar wird.
-- **net2 (Motor-Areal):** R-STDP + Sofort-Belohnung auf der Hidden-Repräsentation (wie Phase A, jetzt linear lösbar).
-- Pro Zeitschritt: Eingabe → net1 → `hidden = net1.post_spikes()` → `net2.step_with_pre_spikes(hidden)` → Motor.
-- **Warm-up:** erst lernt nur das versteckte Areal (Selbstorganisation), dann beide gemeinsam — „erst wahrnehmen, dann handeln" (C-dann-A-Philosophie), stabilisiert das Lernen.
+- **net1 (hidden area):** STDP + lateral inhibition (WTA) + normalization. Learns unsupervised to split the 4 (overlapping) input combinations onto distinct hidden neurons. Via WTA, the best-matching hidden neuron wins per input (full vs. half match) → disentangled, quasi-orthogonal hidden representation in which XOR becomes linearly readable.
+- **net2 (motor area):** R-STDP + immediate reward on the hidden representation (as in Phase A, now linearly solvable).
+- Per time step: input → net1 → `hidden = net1.post_spikes()` → `net2.step_with_pre_spikes(hidden)` → motor.
+- **Warm-up:** first only the hidden area learns (self-organization), then both together — "first perceive, then act" (C-then-A philosophy), which stabilizes the learning.
 
-## 4. Der Beweis: Kontrolle vs. Tiefe
+## 4. The proof: control vs. depth
 
-`run_phaseE` trainiert und vergleicht zwei Modelle auf derselben XOR-Aufgabe:
-1. **Einschichtige Kontrolle** (N→A direkt, R-STDP) → Erwartung **~50% (Zufall)**.
-2. **Zweischichtiges Hirn** (verstecktes Areal + Motor) → Erwartung **>90%**.
+`run_phaseE` trains and compares two models on the same XOR task:
+1. **Single-layer control** (N→A directly, R-STDP) → expectation **~50% (chance)**.
+2. **Two-layer brain** (hidden area + motor) → expectation **>90%**.
 
-Der Kontrast ist das Ergebnis. Zusätzlich ein deterministischer **Greedy-Eval über alle 4 Kombinationen** (ohne Lernen) für beide.
+The contrast is the result. Additionally, a deterministic **greedy eval over all 4 combinations** (without learning) for both.
 
-## 5. Komponenten
+## 5. Components
 
-| Modul | Verantwortung | Neu/wiederverwendet |
+| Module | Responsibility | New/reused |
 |---|---|---|
-| SNN-Kern, STDP, R-STDP, Normalisierung, `step_with_pre_spikes` | alles | ✅ wiederverwendet, **keine Core-Änderung** |
-| `main.cu` | `xor_obs(a,b)`-Encoder (4 Subpopulationen, inline), `run_phaseE()` (Kontrolle + zweischichtig + Evals); CLI `--phase E` | erweitert |
+| SNN core, STDP, R-STDP, normalization, `step_with_pre_spikes` | everything | ✅ reused, **no core change** |
+| `main.cu` | `xor_obs(a,b)` encoder (4 subpopulations, inline), `run_phaseE()` (control + two-layer + evals); CLI `--phase E` | extended |
 
-## 6. Erfolgskriterien
+## 6. Success criteria
 
-- Code: kompiliert, `--phase E` läuft in Sekunden, druckt beide Trefferquoten-Verläufe + beide Greedy-Evals (4/4); bestehende 8 Tests grün.
-- Wissenschaftlich (nach Tuning): **einschichtig bleibt ~50% (≤ ~75%, scheitert klar), zweischichtig erreicht >90% bzw. 4/4** im Greedy-Eval. Der Kontrast ist der Beweis für den Nutzen des dritten Areals.
+- Code: compiles, `--phase E` runs in seconds, prints both hit-rate curves + both greedy evals (4/4); existing 8 tests green.
+- Scientific (after tuning): **single-layer stays ~50% (≤ ~75%, clearly fails), two-layer reaches >90% or 4/4** in the greedy eval. The contrast is the proof of the value of the third area.
 
-## 7. Bewusst draußen (YAGNI)
+## 7. Deliberately out of scope (YAGNI)
 
-- Kein Backpropagation, keine Fehler-Rückführung durch das versteckte Areal (Kreditzuweisung läuft über unüberwachte Selbstorganisation + lokalen Reward-Readout).
-- Keine tieferen Stapel (>1 verstecktes Areal), keine 2D-/Sequenz-Aufgaben.
+- No backpropagation, no error feedback through the hidden area (credit assignment runs via unsupervised self-organization + local reward readout).
+- No deeper stacks (>1 hidden area), no 2D/sequence tasks.
 
-## 8. Risiken
+## 8. Risks
 
-- **Konjunktive Entwirrung:** net1 muss die überlappenden Kombinationen trennen. Sollte über WTA (volle vs. halbe Übereinstimmung) klappen; Schwelle/Hemmung/H sind der Tuning-Fokus. Falls H zu klein → Kombinationen kollidieren; H=16 für 4 Kombinationen ist großzügig.
-- **Gleichzeitiges Lernen:** Readout auf sich noch änderndem Hidden = bewegtes Ziel. Mitigation: Warm-up (Hidden zuerst), dann gemeinsam.
-- Falls die zweischichtige Variante trotz Tuning nicht klar über die Kontrolle kommt: ehrlich als Befund festhalten (motiviert überwachteres Hidden-Lernen).
+- **Conjunctive disentanglement:** net1 must separate the overlapping combinations. Should work via WTA (full vs. half match); threshold/inhibition/H are the tuning focus. If H is too small → combinations collide; H=16 for 4 combinations is generous.
+- **Simultaneous learning:** readout on a still-changing hidden = moving target. Mitigation: warm-up (hidden first), then together.
+- If the two-layer variant, despite tuning, does not clearly beat the control: honestly record it as a finding (motivates more supervised hidden learning).

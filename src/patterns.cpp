@@ -4,7 +4,7 @@ PatternSet make_patterns(int n, int k) {
     PatternSet ps; ps.n = n; ps.k = k;
     ps.active.assign((size_t)k * n, 0);
     for (int i = 0; i < n; ++i) {
-        int m = (int)((long)i * k / n);   // Blockzuordnung 0..k-1
+        int m = (int)((long)i * k / n);   // block assignment 0..k-1
         ps.active[(size_t)m * n + i] = 1;
     }
     return ps;

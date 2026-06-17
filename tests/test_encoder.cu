@@ -7,7 +7,7 @@
 int main() {
     const int n = 1000;
     const float dt = 1.0f;          // ms
-    const float rate_hz = 100.0f;   // erwartete p = 100*1/1000 = 0.1 pro Schritt
+    const float rate_hz = 100.0f;   // expected p = 100*1/1000 = 0.1 per step
     std::vector<float> rates(n, rate_hz);
 
     float* d_rates; unsigned char* d_spk;
@@ -25,7 +25,7 @@ int main() {
         for (int i = 0; i < n; ++i) total += h_spk[i];
     }
     double observed_p = double(total) / (double(n) * steps);
-    // Erwartung 0.1; großzügige Toleranz
+    // expectation 0.1; generous tolerance
     CHECK_NEAR(observed_p, 0.1, 0.02);
     REPORT();
 }

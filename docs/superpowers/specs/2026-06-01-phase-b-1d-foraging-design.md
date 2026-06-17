@@ -1,46 +1,46 @@
-# Design: 1D-Futtersuche mit verzögerter Belohnung (Phase B)
+# Design: 1D foraging with delayed reward (Phase B)
 
-**Datum:** 2026-06-01
-**Status:** Genehmigt (Design), bereit für Plan
-**Vorgänger:** Phase A (assoziative Wahl, R-STDP) validiert (~99%). Phase B führt **verzögerte Belohnung** ein — das temporale Credit-Assignment-Problem in kleiner Dosis.
+**Date:** 2026-06-01
+**Status:** Approved (design), ready for plan
+**Predecessor:** Phase A (associative choice, R-STDP) validated (~99%). Phase B introduces **delayed reward** — the temporal credit-assignment problem in a small dose.
 
-## 1. Ziel
+## 1. Goal
 
-Der Agent lernt, sich über mehrere Schritte zu einem Ziel zu bewegen, wobei die **Belohnung erst am Ziel** kommt. Beweist, dass R-STDP mit Eligibility-Traces eine Belohnung über eine kurze Aktionskette zurück auf die richtigen Entscheidungen verteilen kann. Erste positionsabhängige Politik.
+The agent learns to move toward a goal over several steps, where the **reward comes only at the goal**. Proves that R-STDP with eligibility traces can distribute a reward over a short action chain back onto the correct decisions. First position-dependent policy.
 
-## 2. Aufgabe: 1D-Futtersuche
+## 2. Task: 1D foraging
 
-- **Strecke** von L=7 Zellen (0…6), **Futter fest in der Mitte** (Zelle 3).
-- Agent **startet zufällig** auf einer Zelle ≠ 3 und **spürt seine Position** (place-cell-Encoding: Position p → aktiver Block p der N Eingabeneuronen; wiederverwendet `make_patterns(N, L)`).
-- **2 Aktionen:** 0 = links, 1 = rechts (2 Motor-Neuronen, WTA). Ränder werden geclampt.
-- Pro Schritt: Position wahrnehmen (Präsentationsfenster) → Aktion wählen → bewegen.
-- **Belohnung +1 erst beim Erreichen des Futters** (Episode endet, neuer zufälliger Start). **Timeout** nach `2L` Schritten → Belohnung −1.
+- **Track** of L=7 cells (0…6), **food fixed in the middle** (cell 3).
+- Agent **starts randomly** on a cell ≠ 3 and **senses its position** (place-cell encoding: position p → active block p of the N input neurons; reuses `make_patterns(N, L)`).
+- **2 actions:** 0 = left, 1 = right (2 motor neurons, WTA). Edges are clamped.
+- Per step: perceive position (presentation window) → choose action → move.
+- **Reward +1 only on reaching the food** (episode ends, new random start). **Timeout** after `2L` steps → reward −1.
 
-**Verzögerung:** Die Eligibility-Spur wird am **Episodenstart** zurückgesetzt und akkumuliert über **alle Schritte der Episode**; am Episodenende schreibt `apply_reward(d)` sie reward-gated in die Gewichte. So wird die Belohnung über die Kette verteilt. Die korrekte Politik ist positionsabhängig: links der Mitte → rechts, rechts der Mitte → links.
+**Delay:** The eligibility trace is reset at the **episode start** and accumulates over **all steps of the episode**; at the episode end `apply_reward(d)` writes it reward-gated into the weights. This way the reward is distributed over the chain. The correct policy is position-dependent: left of the middle → right, right of the middle → left.
 
-## 3. Architektur — dasselbe Zwei-Areal-Hirn
+## 3. Architecture — the same two-area brain
 
-place-cell-Eingabe (N=64) → motorisches Areal (A=2, WTA) → Bewegung. R-STDP + globales Dopamin wie Phase A (`set_rstdp_mode`/`apply_reward`/`clear_eligibility`). Neu nur die Umgebung.
+place-cell input (N=64) → motor area (A=2, WTA) → movement. R-STDP + global dopamine as in Phase A (`set_rstdp_mode`/`apply_reward`/`clear_eligibility`). Only the environment is new.
 
-## 4. Komponenten
+## 4. Components
 
-| Modul | Verantwortung | Neu/wiederverwendet |
+| Module | Responsibility | New/reused |
 |---|---|---|
-| SNN-Kern, R-STDP, `make_patterns`/`pattern_to_rates` | Hirn, Lernen, Positions-Encoder | ✅ wiederverwendet |
-| `track` (`track.h/.cpp`) | 1D-Umgebung: Zustand + `track_step(action) → (pos, reward, done)`, Rand-Clamp, Futter-Check | neu (host, testbar) |
-| `main.cu` | `run_phaseB()`: Episoden-Schleife + Metrik; CLI `--phase B` | erweitert |
+| SNN core, R-STDP, `make_patterns`/`pattern_to_rates` | brain, learning, position encoder | ✅ reused |
+| `track` (`track.h/.cpp`) | 1D environment: state + `track_step(action) → (pos, reward, done)`, edge clamp, food check | new (host, testable) |
+| `main.cu` | `run_phaseB()`: episode loop + metric; CLI `--phase B` | extended |
 
-## 5. Erfolgskriterien
+## 5. Success criteria
 
-- Code: kompiliert, `--phase B` läuft in Sekunden, druckt gleitende **Erfolgsquote** + **mittlere Schritte/Episode**; `track`-Unit-Test grün.
-- Wissenschaftlich (nach Tuning): Erfolgsquote steigt klar über Zufall Richtung ~100%, **mittlere Schritte nähern sich dem Optimum ≈ 2.0** (mittlere Distanz zur Mitte bei zufälligem Start).
+- Code: compiles, `--phase B` runs in seconds, prints sliding **success rate** + **mean steps/episode**; `track` unit test green.
+- Scientific (after tuning): success rate rises clearly above chance toward ~100%, **mean steps approach the optimum ≈ 2.0** (mean distance to the middle for a random start).
 
-## 6. Bewusst draußen (YAGNI)
+## 6. Deliberately out of scope (YAGNI)
 
-- Kein 2D, keine variable/zufällige Futterposition (erst feste Mitte).
-- Keine Wertfunktion/TD-Learning (längere Horizonte = späteres Neuland).
-- Kein Schritt-Penalty außer dem Timeout-Malus.
+- No 2D, no variable/random food position (fixed middle first).
+- No value function/TD-learning (longer horizons = later uncharted territory).
+- No step penalty other than the timeout malus.
 
-## 7. Risiken
+## 7. Risks
 
-- **Verzögerte Belohnung ist der Knackpunkt:** `elig_decay` muss zur Episodenlänge passen (zu schnell → frühe Schritte bekommen keinen Kredit; zu langsam → unspezifisch). Lernrate/Reward-Vorzeichen balancieren. Mitigation: sehr kurze Horizonte (max. Distanz 3), objektive Metrik, schnelle Iteration. Bei zähem Lernen ist ein „Reward auf alle Episoden-Eligibility"-Schema (statt nur letzter Schritt) bereits gewählt — dokumentieren, falls es nicht reicht.
+- **Delayed reward is the crux:** `elig_decay` must match the episode length (too fast → early steps get no credit; too slow → unspecific). Balance learning rate/reward sign. Mitigation: very short horizons (max. distance 3), objective metric, fast iteration. For sluggish learning, a "reward on all episode eligibility" scheme (instead of only the last step) is already chosen — document it if that is not enough.

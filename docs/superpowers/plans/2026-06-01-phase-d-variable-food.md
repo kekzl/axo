@@ -1,28 +1,28 @@
-# Phase D — 1D-Futtersuche mit variabler Futterposition — Implementierungsplan
+# Phase D — 1D foraging with variable food position — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development. Steps use checkbox (`- [ ]`) syntax.
 
-**Goal:** Ein Agent lernt eine relationale Politik (zum Futter bewegen, egal wo es liegt), indem er eigene Position UND Futterposition wahrnimmt — Generalisierung über alle (Position × Futter)-Kombinationen, gemessen per greedy Eval.
+**Goal:** An agent learns a relational policy (move to the food, no matter where it lies) by perceiving its own position AND the food position — generalization across all (position × food) combinations, measured via greedy eval.
 
-**Architecture:** Unverändertes Zwei-Areal-Hirn im R-STDP-Modus mit lr-Annealing (aus Phase B). Eingabe N=64 in zwei place-cell-Populationen geteilt (Position | Futter). Reuse von `track` (unterstützt beliebige Futterzelle), `make_patterns`/`pattern_to_rates`, R-STDP. Nur ein neuer Treiber.
+**Architecture:** The unchanged two-area brain in R-STDP mode with lr annealing (from Phase B). Input N=64 split into two place-cell populations (position | food). Reuse of `track` (supports an arbitrary food cell), `make_patterns`/`pattern_to_rates`, R-STDP. Only a new driver.
 
-**Tech Stack:** C++23/CUDA (bestehend), CMake/CTest, Docker.
+**Tech Stack:** C++23/CUDA (existing), CMake/CTest, Docker.
 
-**Konventionen:** Aktion 0=links, 1=rechts. Eingabe-Layout: Neuronen 0..31 = Position, 32..63 = Futter.
+**Conventions:** Action 0=left, 1=right. Input layout: neurons 0..31 = position, 32..63 = food.
 
 ---
 
-### Task D.1: Treiber `--phase D` (variable Futterposition)
+### Task D.1: Driver `--phase D` (variable food position)
 
 **Files:**
 - Modify: `src/main.cu`
 
-- [ ] **Step 1: main.cu — kombinierter Encoder + Treiber**
+- [ ] **Step 1: main.cu — combined encoder + driver**
 
-Vor `int main(...)` einfügen (nach `run_phaseB`). Nutzt das bestehende `phaseB_params(int)` und `track`:
+Insert before `int main(...)` (after `run_phaseB`). Uses the existing `phaseB_params(int)` and `track`:
 
 ```cpp
-// Kombinierte Beobachtung: [Position | Futter] als Eingaberaten (place-cells).
+// Combined observation: [position | food] as input rates (place cells).
 static std::vector<float> phaseD_obs(const PatternSet& ps_pos, const PatternSet& ps_food,
                                      int pos, int food, float on_hz, float off_hz) {
     auto rp = pattern_to_rates(ps_pos, pos, on_hz, off_hz);
@@ -38,7 +38,7 @@ static int run_phaseD() {
     const int NPOS = 32, NFOOD = 32, N = NPOS + NFOOD, L = 7, A = 2;
     PatternSet ps_pos  = make_patterns(NPOS, L);
     PatternSet ps_food = make_patterns(NFOOD, L);
-    NetParams np = phaseB_params(N);            // n_pre=N, n_post=2, R-STDP-Setup wie Phase B
+    NetParams np = phaseB_params(N);            // n_pre=N, n_post=2, R-STDP setup like Phase B
     Network net(np);
 
     std::vector<float> W((size_t)np.n_post * np.n_pre);
@@ -97,7 +97,7 @@ static int run_phaseD() {
         }
     }
 
-    // Generalisierungs-Eval: greedy (kein Lernen) über ALLE (start,food)-Paare
+    // generalization eval: greedy (no learning) over ALL (start,food) pairs
     int pairs = 0, solved = 0; long tot_steps = 0;
     for (int start = 0; start < L; ++start)
         for (int food = 0; food < L; ++food) {
@@ -128,7 +128,7 @@ static int run_phaseD() {
 
 - [ ] **Step 2: CLI — `--phase D`**
 
-In `main(...)` vor dem numerischen `switch`, analog zu `--phase B`:
+In `main(...)`, before the numeric `switch`, analogous to `--phase B`:
 
 ```cpp
     for (int a = 1; a < argc; ++a)
@@ -136,15 +136,15 @@ In `main(...)` vor dem numerischen `switch`, analog zu `--phase B`:
             std::strcmp(argv[a + 1], "D") == 0) return run_phaseD();
 ```
 
-- [ ] **Step 3: Bauen & ausführen (Ergebnis ist Daten, kein Gate)**
+- [ ] **Step 3: Build & run (the result is data, not a gate)**
 
 Run: `docker compose run --rm build bash -c "cmake --build build -j && ./build/cllm --phase D"`
-Expected: läuft in Sekunden, druckt `ep N: ...`-Verlauf und eine `phase D done: generalization = X/42 ...`-Zeile. **Verlauf + Generalisierungs-Zeile verbatim berichten.**
+Expected: runs in seconds, prints the `ep N: ...` trajectory and a `phase D done: generalization = X/42 ...` line. **Report the trajectory + generalization line verbatim.**
 
-- [ ] **Step 4: Tests + Regression**
+- [ ] **Step 4: Tests + regression**
 
 Run: `docker compose run --rm build bash -c "ctest --test-dir build --output-on-failure"` → 8/8.
-Run: `docker compose run --rm build ./build/cllm --phase B` → weiterhin ~99%.
+Run: `docker compose run --rm build ./build/cllm --phase B` → still ~99%.
 
 - [ ] **Step 5: Commit**
 
@@ -155,19 +155,19 @@ git commit -m "feat: phase D agent driver (1D foraging, variable food, generaliz
 
 ---
 
-### Task D.2: Tuning (Controller-getrieben)
+### Task D.2: Tuning (controller-driven)
 
-**Ziel:** gleitende Erfolgsquote stabil hoch UND Generalisierungs-Eval über alle 42 Paare hoch (idealerweise ~100%), avg-steps nahe ~2.67.
+**Goal:** sliding success rate stably high AND generalization eval over all 42 pairs high (ideally ~100%), avg-steps near ~2.67.
 
-- [ ] **Step 1: Baseline aus D.1 notieren** (besonders die Generalisierungs-Zeile — sie ist der ehrliche Indikator).
-- [ ] **Step 2: Gezielt justieren, mit Begründung:**
-  1. **`n_episodes`** ↑, falls Generalisierung noch unvollständig (mehr (pos,food)-Abdeckung).
-  2. **`lr_halflife` / `lr0`**: schnelleres/langsameres Annealing; bei Instabilität wie Phase B kürzere Halbwertszeit.
-  3. **`present_steps` / WTA** (`v_thresh`, `w_inh`): saubere Aktionswahl, falls Drive zu schwach (zwei aktive Populationen → ggf. `v_thresh` leicht anheben gegen Dauerfeuern).
-  4. **`elig_decay`**: an die (jetzt evtl. längeren) Episoden anpassen.
-  5. Falls eine einzelne Schicht es partout nicht stabil generalisiert: als Befund festhalten (motiviert ein verstecktes drittes Areal) — NICHT im Rahmen dieses Plans einbauen.
-- [ ] **Step 3: Nach jeder Änderung neu bauen + `--phase D`, Generalisierungs-Eval prüfen.** Änderung + Effekt knapp dokumentieren.
-- [ ] **Step 4: Sobald Generalisierung hoch & stabil:** finale Werte festschreiben.
+- [ ] **Step 1: Note the baseline from D.1** (especially the generalization line — it is the honest indicator).
+- [ ] **Step 2: Adjust deliberately, with justification:**
+  1. **`n_episodes`** ↑, if generalization is still incomplete (more (pos,food) coverage).
+  2. **`lr_halflife` / `lr0`**: faster/slower annealing; in case of instability like Phase B, a shorter half-life.
+  3. **`present_steps` / WTA** (`v_thresh`, `w_inh`): clean action choice if drive is too weak (two active populations → possibly raise `v_thresh` slightly against continuous firing).
+  4. **`elig_decay`**: adapt it to the (now possibly longer) episodes.
+  5. If a single layer simply will not generalize stably: record it as a finding (it motivates a hidden third area) — do NOT build it within the scope of this plan.
+- [ ] **Step 3: After each change, rebuild + `--phase D`, check the generalization eval.** Briefly document the change + its effect.
+- [ ] **Step 4: Once generalization is high & stable:** lock in the final values.
 - [ ] **Step 5: Commit**
 
 ```bash
@@ -175,7 +175,7 @@ git add src/main.cu
 git commit -m "tune: phase D reaches high generalization across all (pos,food) pairs"
 ```
 
-> Kein Silent-Capping: erreichte Generalisierungs-Quote ehrlich berichten, auch wenn <100%.
+> No silent capping: report the generalization rate reached honestly, even if <100%.
 
 ---
 
@@ -184,16 +184,16 @@ git commit -m "tune: phase D reaches high generalization across all (pos,food) p
 **Files:**
 - Modify: `README.md`
 
-- [ ] **Step 1: Phase-D-Abschnitt ergänzen** (nach dem Phase-B-Abschnitt)
+- [ ] **Step 1: Add the Phase D section** (after the Phase B section)
 
 ```markdown
-## Phase D: 1D-Futtersuche mit variabler Futterposition (R-STDP) — Generalisierung
+## Phase D: 1D foraging with variable food position (R-STDP) — generalization
     docker compose run --rm build ./build/cllm --phase D
 
-Das Futter wechselt jede Episode. Der Agent nimmt seine Position UND die Futterposition
-über zwei place-cell-Populationen wahr und lernt die relationale Politik „bewege dich
-zum Futter". Ein abschließender greedy Eval misst die Generalisierung über alle
-(Position × Futter)-Paare. Zeigt: das Hirn lernt eine Regel, nicht nur eine Abbildung.
+The food changes every episode. The agent perceives its position AND the food position
+via two place-cell populations and learns the relational policy "move
+to the food". A final greedy eval measures the generalization over all
+(position × food) pairs. Shows: the brain learns a rule, not just a mapping.
 ```
 
 - [ ] **Step 2: Commit**
@@ -205,9 +205,9 @@ git commit -m "docs: phase D variable-food generalization workflow"
 
 ---
 
-## Self-Review (Plan-Autor)
+## Self-Review (plan author)
 
-- **Spec-Abdeckung:** kombinierte Wahrnehmung (Spec §3) → `phaseD_obs` (zwei place-cell-Populationen); variable Futterposition + Episoden (§2) → run_phaseD (zufälliges food≠start); Generalisierungs-Eval über alle Paare (§6) → finaler Eval-Loop; Metrik → success%/avg-steps + Generalisierungszeile. Hirn/R-STDP/track unverändert wiederverwendet.
-- **Platzhalter:** keine. D.2 ist Tuning mit objektivem Ziel (Generalisierung hoch/stabil).
-- **Typ-Konsistenz:** `phaseB_params`, `make_patterns`/`pattern_to_rates`, `track_make`/`track_step`, `set_rstdp_mode`/`clear_eligibility`/`apply_reward` wie in Phase A/B. Eingabe-Layout 0..31 Position / 32..63 Futter konsistent zwischen Training und Eval (beide nutzen `phaseD_obs`). N=NPOS+NFOOD=64 passt zu phaseB_params(N).
-- **Eval ist lernfrei:** der Generalisierungs-Loop ruft `step_with_rates(..., false)` → keine Plastizität, reiner greedy Readout der gelernten Politik.
+- **Spec coverage:** combined perception (Spec §3) → `phaseD_obs` (two place-cell populations); variable food position + episodes (§2) → run_phaseD (random food≠start); generalization eval over all pairs (§6) → final eval loop; metric → success%/avg-steps + generalization line. Brain/R-STDP/track reused unchanged.
+- **Placeholders:** none. D.2 is tuning with an objective goal (generalization high/stable).
+- **Type consistency:** `phaseB_params`, `make_patterns`/`pattern_to_rates`, `track_make`/`track_step`, `set_rstdp_mode`/`clear_eligibility`/`apply_reward` as in Phase A/B. Input layout 0..31 position / 32..63 food consistent between training and eval (both use `phaseD_obs`). N=NPOS+NFOOD=64 matches phaseB_params(N).
+- **Eval is learning-free:** the generalization loop calls `step_with_rates(..., false)` → no plasticity, pure greedy readout of the learned policy.

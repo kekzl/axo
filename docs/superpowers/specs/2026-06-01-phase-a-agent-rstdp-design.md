@@ -1,71 +1,71 @@
-# Design: Agent mit reward-modulierter Plastizität (Phase A)
+# Design: Agent with reward-modulated plasticity (Phase A)
 
-**Datum:** 2026-06-01
-**Status:** Genehmigt (Design), bereit für Plan
-**Vorgänger:** Phase C (Selbstorganisation) validiert. Der SNN-Kern + die stabilisierte Lerndynamik werden wiederverwendet.
+**Date:** 2026-06-01
+**Status:** Approved (design), ready for plan
+**Predecessor:** Phase C (self-organization) validated. The SNN core + the stabilized learning dynamics are reused.
 
-## 1. Ziel
+## 1. Goal
 
-Aus dem wahrnehmenden Hirn einen **Agenten** machen, der **handelt und aus Belohnung lernt, was zu tun ist** — über reward-modulierte STDP (R-STDP). Erste, kontrollierte Aufgabe mit **sofortiger Belohnung**: assoziative Wahl. Erfolg objektiv messbar (Trefferquote steigt von Zufall auf >90%).
+Turn the perceiving brain into an **agent** that **acts and learns from reward what to do** — via reward-modulated STDP (R-STDP). First, controlled task with **immediate reward**: associative choice. Success objectively measurable (hit rate rises from chance to >90%).
 
-Dies ist der erste agentische Schritt und zugleich der Übergang zu einem **Mehr-Areal-Mini-Gehirn** (sensorisch + motorisch + Neuromodulation).
+This is the first agentic step and at the same time the transition to a **multi-area mini-brain** (sensory + motor + neuromodulation).
 
-## 2. Aufgabe: Assoziative Wahl (sofortige Belohnung)
+## 2. Task: Associative choice (immediate reward)
 
-- **S=4 Reize** (disjunkte Muster wie in Phase C, `make_patterns(N=64, 4)`).
-- **A=4 Aktionen** (4 Motor-Neuronen).
-- Feste richtige Zuordnung: Reiz i → korrekte Aktion i.
-- Pro Trial: Reiz präsentieren → Agent wählt Aktion (das am stärksten feuernde Motor-Neuron, Winner-take-all) → **Belohnung d = +1 bei korrekt, −1 bei falsch**.
-- **Erfolg:** gleitende Trefferquote steigt von ~25% (Zufall bei 4 Aktionen) auf **>90%**.
+- **S=4 stimuli** (disjoint patterns as in Phase C, `make_patterns(N=64, 4)`).
+- **A=4 actions** (4 motor neurons).
+- Fixed correct mapping: stimulus i → correct action i.
+- Per trial: present stimulus → agent chooses action (the most strongly firing motor neuron, winner-take-all) → **reward d = +1 if correct, −1 if wrong**.
+- **Success:** sliding hit rate rises from ~25% (chance with 4 actions) to **>90%**.
 
-## 3. Architektur — zwei Areale + Neuromodulation
+## 3. Architecture — two areas + neuromodulation
 
 ```
-  Reiz → [Sensorisches Areal]  --R-STDP-->  [Motorisches Areal]  → Aktion
-         (N=64 Eingabe-Spikes)              (A=4 Aktionsneuronen, WTA)
+  Stimulus → [Sensory area]  --R-STDP-->  [Motor area]  → Action
+             (N=64 input spikes)          (A=4 action neurons, WTA)
                           ▲
-                    Dopamin d(t)  ← Belohnung der Umgebung
-                  (globaler Neuromodulator, gated das Lernen)
+                    Dopamine d(t)  ← reward from the environment
+                  (global neuromodulator, gates the learning)
 ```
 
-- **Sensorisches Areal:** Eingabeschicht (Poisson-encodierter Reiz) — wiederverwendet.
-- **Motorisches Areal:** A=4 LIF-Neuronen mit lateraler Hemmung (WTA → gewählte Aktion). Das ist die bestehende `Network`-Struktur mit `n_post = A`.
-- **Dopamin d(t):** skalares globales Belohnungssignal, das die Gewichtsänderung freigibt.
+- **Sensory area:** input layer (Poisson-encoded stimulus) — reused.
+- **Motor area:** A=4 LIF neurons with lateral inhibition (WTA → chosen action). This is the existing `Network` structure with `n_post = A`.
+- **Dopamine d(t):** scalar global reward signal that gates the weight change.
 
-## 4. Der Kern: R-STDP mit Eligibility-Traces
+## 4. The core: R-STDP with eligibility traces
 
-Pro plastischer Synapse (sensorisch→motorisch) eine abklingende **Eligibility-Spur** `e`:
+Per plastic synapse (sensory→motor) a decaying **eligibility trace** `e`:
 
-1. Während der Präsentation rechnet STDP wie gehabt (`dw = a_plus·pre_trace − a_minus·post_trace`), schreibt das aber **nicht ins Gewicht**, sondern akkumuliert es in die Spur: `e ← e·decay + dw`.
-2. Am Trial-Ende: Aktion ablesen → Belohnung `d` bestimmen.
-3. **Reward-gated Update:** `w ← clip(w + lr·d·e, 0, w_max)`. Bei Belohnung werden beteiligte Synapsen verstärkt, bei Strafe geschwächt.
-4. Eligibility vor jedem Trial zurücksetzen (sofortige Belohnung → frische Spur je Trial). Gewichte pro Trial normalisieren (bounded).
+1. During presentation, STDP computes as before (`dw = a_plus·pre_trace − a_minus·post_trace`), but does **not write it into the weight**; instead it accumulates it into the trace: `e ← e·decay + dw`.
+2. At trial end: read off action → determine reward `d`.
+3. **Reward-gated update:** `w ← clip(w + lr·d·e, 0, w_max)`. On reward, the participating synapses are strengthened; on penalty, weakened.
+4. Reset eligibility before each trial (immediate reward → fresh trace per trial). Normalize weights per trial (bounded).
 
-**Exploration** entsteht aus dem Poisson-Rauschen + zufälligen Startgewichten.
+**Exploration** arises from the Poisson noise + random initial weights.
 
-## 5. Komponenten
+## 5. Components
 
-| Modul | Verantwortung | Neu/wiederverwendet |
+| Module | Responsibility | New/reused |
 |---|---|---|
-| SNN-Kern, Encoder, Muster | LIF/Hemmung/Normalisierung, Reiz→Spikes | ✅ wiederverwendet |
-| `synapse` | + `rstdp_accumulate` (Eligibility) + `reward_update` (reward-gated W-Update) | erweitert |
-| `network` | + Eligibility-Puffer, `set_rstdp_mode`, `apply_reward`, `clear_eligibility`; `run_step` routet Plastizität bei R-STDP-Modus in die Spur statt ins Gewicht | erweitert |
-| `main.cu` | `run_phaseA()`: Trial-Schleife + triviale Umgebung (korrekte Aktion = Reizindex) + Trefferquoten-Metrik; CLI `--phase A` | erweitert |
+| SNN core, encoder, patterns | LIF/inhibition/normalization, stimulus→spikes | ✅ reused |
+| `synapse` | + `rstdp_accumulate` (eligibility) + `reward_update` (reward-gated W-update) | extended |
+| `network` | + eligibility buffer, `set_rstdp_mode`, `apply_reward`, `clear_eligibility`; `run_step` routes plasticity in R-STDP mode into the trace instead of the weight | extended |
+| `main.cu` | `run_phaseA()`: trial loop + trivial environment (correct action = stimulus index) + hit-rate metric; CLI `--phase A` | extended |
 
-Die Umgebung ist trivial (Reizindex = korrekte Aktion) und wird inline im Treiber gehalten (YAGNI: kein eigenes Modul).
+The environment is trivial (stimulus index = correct action) and is kept inline in the driver (YAGNI: no separate module).
 
-## 6. Erfolgskriterien
+## 6. Success criteria
 
-- Code: kompiliert, `--phase A` läuft in Sekunden, druckt die gleitende Trefferquote über die Trials; Unit-Tests grün (R-STDP-Kernel + Netz-Verhalten).
-- Wissenschaftlich (nach Tuning): **gleitende Trefferquote > 90%** über die letzten Trials, klar steigend von ~25%.
+- Code: compiles, `--phase A` runs in seconds, prints the sliding hit rate over the trials; unit tests green (R-STDP kernel + network behavior).
+- Scientific (after tuning): **sliding hit rate > 90%** over the last trials, clearly rising from ~25%.
 
-## 7. Bewusst draußen (YAGNI)
+## 7. Deliberately out of scope (YAGNI)
 
-- Keine Bewegung/verzögerte Belohnung (das ist die nächste Stufe: 1D-Futtersuche).
-- Kein gelerntes sensorisches Vor-Areal (erst roher Reiz → Motor; spätere Erweiterung).
-- Kein 2D-Gitter, keine Wertfunktion/TD-Learning (distal-reward-Problem — späteres Neuland).
+- No movement/delayed reward (that is the next stage: 1D foraging).
+- No learned sensory pre-area (raw stimulus → motor first; later extension).
+- No 2D grid, no value function/TD-learning (distal-reward problem — later uncharted territory).
 
-## 8. Risiken
+## 8. Risks
 
-- **R-STDP-Tuning:** Lernrate `lr`, Eligibility-Abkling `decay`, Schwelle, Hemmung und Reward-Vorzeichen müssen ausbalanciert sein, sonst lernt der Agent nicht oder läuft weg. Mitigation: kontrollierte 4×4-Aufgabe mit sofortiger Belohnung und objektiver Trefferquote, schnelle Iteration — derselbe Ansatz wie Phase C.
-- **Exploration:** Falls ein Motor-Neuron früh alles dominiert, wird zu wenig exploriert. Mitigation: Normalisierung + Poisson-Rauschen; ggf. Reward-Baseline.
+- **R-STDP tuning:** learning rate `lr`, eligibility decay `decay`, threshold, inhibition, and reward sign must be balanced, otherwise the agent does not learn or runs away. Mitigation: controlled 4×4 task with immediate reward and objective hit rate, fast iteration — the same approach as Phase C.
+- **Exploration:** If one motor neuron dominates everything early, too little is explored. Mitigation: normalization + Poisson noise; possibly a reward baseline.

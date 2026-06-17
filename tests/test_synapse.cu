@@ -9,7 +9,7 @@ int main() {
     const int n_post = 2, n_pre = 3;
     std::vector<float> W = { 0.5f, 1.0f, 0.0f,    // post0
                              0.0f, 0.0f, 2.0f };  // post1
-    std::vector<unsigned char> pre = {1, 0, 1};   // pre0, pre2 feuern
+    std::vector<unsigned char> pre = {1, 0, 1};   // pre0, pre2 fire
     std::vector<float> I(n_post, -1.0f);
 
     float *dW, *dI; unsigned char *dpre;
@@ -27,7 +27,7 @@ int main() {
     CHECK_NEAR(I[1], 2.0, 1e-6);  // 0 + 0 + 2.0*1
 
     {
-        // trace = trace*decay + spike. Start 0, Spike, dann zwei Schritte ohne Spike.
+        // trace = trace*decay + spike. Start 0, spike, then two steps without spike.
         const int n = 1; const float decay = 0.5f;
         float tr = 0.0f; unsigned char s = 1;
         float* dtr; unsigned char* ds;
@@ -47,7 +47,7 @@ int main() {
         // 1 post, 1 pre. a_plus=0.1, a_minus=0.2, w_max=1.
         StdpParams sp; sp.a_plus = 0.1f; sp.a_minus = 0.2f; sp.w_max = 1.0f;
         float W = 0.5f, pre_tr = 0.8f, post_tr = 0.3f;
-        unsigned char pre = 0, post = 1;   // nur post feuert -> Potenzierung
+        unsigned char pre = 0, post = 1;   // only post fires -> potentiation
         float *dW,*dpt,*dqt; unsigned char *dpre,*dpost;
         CUDA_CHECK(cudaMalloc(&dW,4)); CUDA_CHECK(cudaMalloc(&dpt,4));
         CUDA_CHECK(cudaMalloc(&dqt,4)); CUDA_CHECK(cudaMalloc(&dpre,1));
@@ -63,7 +63,7 @@ int main() {
         // dw = a_plus*pre_trace = 0.1*0.8 = 0.08 -> 0.58
         CHECK_NEAR(W, 0.58, 1e-5);
 
-        // jetzt nur pre feuert -> Depression
+        // now only pre fires -> depression
         pre = 1; post = 0; W = 0.58f;
         CUDA_CHECK(cudaMemcpy(dpre,&pre,1,cudaMemcpyHostToDevice));
         CUDA_CHECK(cudaMemcpy(dpost,&post,1,cudaMemcpyHostToDevice));
@@ -76,7 +76,7 @@ int main() {
     }
 
     {
-        // 3 post-Neuronen, post0 & post2 haben gefeuert. w_inh=0.5.
+        // 3 post-neurons, post0 & post2 have fired. w_inh=0.5.
         const int n = 3;
         std::vector<float> I = {1.0f, 1.0f, 1.0f};
         std::vector<unsigned char> sp = {1, 0, 1};

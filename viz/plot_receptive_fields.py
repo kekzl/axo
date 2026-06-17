@@ -21,6 +21,6 @@ for k, ax in enumerate(np.array(axes).ravel()):
     ax.axis("off")
     if k < n_post:
         ax.imshow(W[k].reshape(side, side), cmap="hot")
-fig.suptitle(f"Rezeptive Felder ({n_post} Neuronen)")
+fig.suptitle(f"Receptive fields ({n_post} neurons)")
 plt.tight_layout(); plt.savefig(out, dpi=150)
 print(f"wrote {out}")

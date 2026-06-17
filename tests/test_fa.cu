@@ -4,12 +4,12 @@
 #include "cuda_check.cuh"
 #include <vector>
 
-// Feedback-Alignment-Primitive: pro-Post-Neuron modulierter Update.
-// W[j,i] = clip(W[j,i] + lr*d[j]*elig[j,i]). Jede Zeile (post-Neuron j) bekommt
-// ihren eigenen Modulator d[j] — anders als reward_update (globaler Skalar).
+// Feedback-alignment primitive: per-post-neuron modulated update.
+// W[j,i] = clip(W[j,i] + lr*d[j]*elig[j,i]). Each row (post-neuron j) gets
+// its own modulator d[j] — unlike reward_update (global scalar).
 int main() {
     const int n_post = 2, n_pre = 3, total = n_post * n_pre;
-    // W = 0.5 ueberall; elig zeilenweise unterschiedlich.
+    // W = 0.5 everywhere; elig differs per row.
     std::vector<float> W(total, 0.5f);
     std::vector<float> E = { 0.1f, 0.2f, 0.3f,    // post 0
                              0.4f, 0.5f, 0.6f };  // post 1
@@ -36,7 +36,7 @@ int main() {
     CHECK_NEAR(W[4], 0.5 - 0.5 * 0.5, 1e-6);
     CHECK_NEAR(W[5], 0.5 - 0.5 * 0.6, 1e-6);   // 0.5-0.3 = 0.2
 
-    // Clipping: grosser positiver Schub -> auf w_max=1.0 begrenzt.
+    // Clipping: large positive push -> capped at w_max=1.0.
     std::vector<float> W2 = { 0.9f };
     std::vector<float> E2 = { 1.0f };
     std::vector<float> d2 = { 1.0f };
@@ -49,7 +49,7 @@ int main() {
     reward_update_vec(dW2, dE2, dD2, 1, 1, /*lr=*/1.0f, /*w_max=*/1.0f);
     CUDA_CHECK(cudaDeviceSynchronize());
     CUDA_CHECK(cudaMemcpy(W2.data(), dW2, 4, cudaMemcpyDeviceToHost));
-    CHECK_NEAR(W2[0], 1.0, 1e-6);   // 0.9+1.0 -> geclippt auf 1.0
+    CHECK_NEAR(W2[0], 1.0, 1e-6);   // 0.9+1.0 -> clipped to 1.0
 
     REPORT();
 }

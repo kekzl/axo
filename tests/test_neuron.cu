@@ -29,7 +29,7 @@ int main() {
     CHECK_NEAR(h_v, 0.025, 1e-5);
     CHECK(h_s == 0);
 
-    // Spike-Fall: v knapp unter Schwelle, großer Strom -> feuert, reset auf v_reset
+    // Spike case: v just below threshold, large current -> fires, reset to v_reset
     {
         float v2 = 0.99f, th2 = 0.0f, I2 = 1.0f; unsigned char s2 = 0;
         float *dv, *dth, *dI; unsigned char *ds;
@@ -43,9 +43,9 @@ int main() {
         CUDA_CHECK(cudaDeviceSynchronize());
         CUDA_CHECK(cudaMemcpy(&v2, dv, 4, cudaMemcpyDeviceToHost));
         CUDA_CHECK(cudaMemcpy(&s2, ds, 1, cudaMemcpyDeviceToHost));
-        // v = 0.99 + (1/20)*(-0.99 + 1.0) = 0.99 + 0.0005 = 0.9905 < 1.0 -> kein Spike
+        // v = 0.99 + (1/20)*(-0.99 + 1.0) = 0.99 + 0.0005 = 0.9905 < 1.0 -> no spike
         CHECK(s2 == 0);
-        // jetzt mit v knapp über Schwelle erzwingen
+        // now force it with v just above threshold
         v2 = 1.5f; CUDA_CHECK(cudaMemcpy(dv, &v2, 4, cudaMemcpyHostToDevice));
         lif_update(dv, dth, dI, ds, 1, p2);
         CUDA_CHECK(cudaDeviceSynchronize());
@@ -56,8 +56,8 @@ int main() {
     }
 
     {
-        // theta_plus>0: nach einem Spike steigt theta, Schwelle effektiv höher.
-        LifParams p3; p3.theta_plus = 0.1f; p3.tau_theta = 1e9f; // quasi kein Abkling
+        // theta_plus>0: after a spike theta rises, threshold effectively higher.
+        LifParams p3; p3.theta_plus = 0.1f; p3.tau_theta = 1e9f; // virtually no decay
         float v = 2.0f, th = 0.0f, I = 0.0f; unsigned char s = 0;
         float *dv,*dth,*dI; unsigned char *ds;
         CUDA_CHECK(cudaMalloc(&dv,4)); CUDA_CHECK(cudaMalloc(&dth,4));
@@ -68,8 +68,8 @@ int main() {
         lif_update(dv,dth,dI,ds,1,p3); CUDA_CHECK(cudaDeviceSynchronize());
         CUDA_CHECK(cudaMemcpy(&s,ds,1,cudaMemcpyDeviceToHost));
         CUDA_CHECK(cudaMemcpy(&th,dth,4,cudaMemcpyDeviceToHost));
-        CHECK(s == 1);             // v=2 > thresh -> Spike
-        CHECK(th > 0.099f);        // theta um ~theta_plus gestiegen
+        CHECK(s == 1);             // v=2 > thresh -> spike
+        CHECK(th > 0.099f);        // theta rose by ~theta_plus
     }
 
     REPORT();

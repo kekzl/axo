@@ -1,181 +1,177 @@
-# Entwicklungsplan — vom Spike-Netz zum lebenden Wesen
+# Development plan — from spike net to living being
 
-> Ziel: kein vorgefertigtes System, sondern ein **Wesen, das wie ein Baby anfängt** (kann
-> erst fast nichts) und durch **eigenes Erleben** wächst — verkörpert, kontinuierlich lernend,
-> mit der Zeit Konzepte, Kommunikation und einer eigenen Persönlichkeit. Es **lebt virtuell**
-> in einem Docker-Container: ein durchgehendes Leben, das über Container-Neustarts hinweg
-> weitergeht.
+> Goal: not a prefabricated system, but a **being that starts out like a baby** (can do almost
+> nothing at first) and grows through **its own experience** — embodied, continually learning,
+> over time acquiring concepts, communication and a personality of its own. It **lives virtually**
+> in a Docker container: one continuous life that carries on across container restarts.
 
-Heutiger Stand (auf `main`, 2026-06-02): die **Lernregeln**, ein durchgehend lebendes,
-verkörpertes Wesen (`--live`) und die Stufen **0 bis 4** sind realisiert —
-unüberwachte Selbstorganisation (STDP, Phase C), belohnungsmoduliertes Handeln (R-STDP,
-Phase A/B/D), tiefes lokales Credit-Assignment (Feedback Alignment, Phase F/G), kontinuierliches
-Lernen ohne Vergessen (Homöostase-Rekrutierung, Phase I), ein Tierchen, das in einem Leben
-foragieren lernt (Phase J), selbst-gelernte entwirrte Wahrnehmung (Phase K), innere Triebe
-(Phase L), emergente lebenslange Neugier (Phase M), geerdete Symbole (Phase S), Sequenzen
-(Phase T) und zeitliche Antizipation (Phase X). **Alles rein lokal, kein Backprop, kein
-zentraler Optimizer.** Das Wesen lebt durchgehend in `--live`, sieht mit eigenen Augen, jagt aus
-eigenem Hunger, ist neugierig, meidet Gefahr und wittert Futtertypen antizipativ am Erscheinen.
+Current state (on `main`, 2026-06-02): the **learning rules**, a continuously living, embodied
+being (`--live`) and stages **0 through 4** are realized — unsupervised self-organization (STDP,
+Phase C), reward-modulated action (R-STDP, Phase A/B/D), deep local credit assignment (Feedback
+Alignment, Phase F/G), continual learning without forgetting (homeostatic recruitment, Phase I), a
+little creature that learns to forage over one life (Phase J), self-learned disentangled
+perception (Phase K), inner drives (Phase L), emergent lifelong curiosity (Phase M), grounded
+symbols (Phase S), sequences (Phase T) and temporal anticipation (Phase X). **All purely local,
+no backprop, no central optimizer.** The being lives continuously in `--live`, sees with its own
+eyes, hunts off its own hunger, is curious, avoids danger and senses food types in anticipation at
+their appearance.
 
-**Offen bleibt Stufe 5 (Persönlichkeit & Erinnerung)** sowie echte Forschungs-Wände: generische
-verteilte Tiefe > 1 (nur kompositionell mit sauberem Relais geknackt, Phase Pc), Symbol-Clustering
-K ≥ 4, und Selbst-Erweiterung des Hirns (neue Neuronen zur Laufzeit anlegen).
+**What remains open is stage 5 (personality & memory)** as well as real research walls: generic
+distributed depth > 1 (only cracked compositionally with a clean relay, Phase Pc), symbol
+clustering K ≥ 4, and self-expansion of the brain (creating new neurons at runtime).
 
-Entwicklung heißt ab hier nicht „neue Algorithmen erfinden", sondern: **dem Wesen einen
-durchgehenden Körper, eine reichere Welt, einen Reifungsplan und einen Bezugsmenschen geben** —
-die Fähigkeiten *emergieren* aus dem Erleben.
-
----
-
-## Leitprinzipien
-
-1. **Ein durchgehendes Leben.** Der ganze Hirnzustand (Gewichte, Schwellen `theta`, Spuren)
-   wird auf Platte gesichert und beim Start geladen. Das Wesen *existiert* kontinuierlich, kein
-   Reset pro Lauf. Continuity of self ist die Wurzel von Persönlichkeit.
-2. **Geerdet (grounded).** Jedes Konzept und später jedes Symbol ist an *erlebte* Sinnes- und
-   Handlungsmuster gebunden — nie ein freischwebendes Token. Das unterscheidet dieses Wesen
-   grundlegend von einem körperlosen Sprachmodell.
-3. **Reifung statt Vorprogrammierung.** Das Hirn *wächst* (neue Areale/Neuronen) nach einem
-   Entwicklungsplan oder unter Kapazitätsdruck (Rekrutierung, Phase I). Fähigkeiten werden
-   freigeschaltet, indem Körper/Welt/Bezugsperson reicher werden — nicht einkodiert.
-4. **Lokal bleiben.** Alle neuen Mechanismen müssen mit lokaler Plastizität + Neuromodulation
-   auskommen (Dopamin = Belohnung; später Aufmerksamkeit/Erregung als globale Gating-Signale).
-5. **Ehrlich messen.** Jede Stufe hat ein beobachtbares Kriterium („woran sehen wir, dass es
-   funktioniert"), im Stil der bisherigen Phasen.
+From here on, development does not mean "inventing new algorithms" but: **giving the being a
+continuous body, a richer world, a maturation plan and a caregiver** — the abilities *emerge* from
+the experience.
 
 ---
 
-## Entwicklungsstufen
+## Guiding principles
 
-### Stufe 0 — Geburt & Gedächtnis (Persistenz)  · ✅ ERLEDIGT
-Das Wesen bekommt ein **dauerhaftes Selbst**: Serialisierung des gesamten Netzzustands
-(`save/load` für Gewichte, `theta`, Konfiguration je Areal) und eine oberste **Lebensschleife**,
-die beim Start den Zustand lädt, eine Weile lebt/lernt, und ihn wieder sichert. Dazu ein
-**Lebenslog** (was ist passiert, Kennzahlen über die Zeit).
-- *Baut auf:* `get/set_theta`, `get/set_weights`, `write_weights`.
-- *Meilenstein:* Container stoppen und neu starten → das Wesen macht da weiter, wo es war
-  (Futterrate bleibt erhalten, nicht zurück auf Zufall).
-
-### Stufe 1 — Säugling (Sensomotorik, lernende Wahrnehmung)  · ✅ ERLEDIGT (Phase K + L)
-Heute sind die „Augen" fest verdrahtet (Ortszellen). Jetzt **lernt das Sinnesareal selbst** per
-STDP + laterale Hemmung (Phase C) aus dem rohen Reizstrom — das Wesen lernt zu *sehen*, nicht
-nur zu handeln. Dazu **innere Triebe**: Energie/Hunger als Homöostase → intrinsische Motivation
-(Handeln, um einen Sollwert zu halten), statt extern gesetzter Belohnung.
-- *Baut auf:* Phase C (Selbstorganisation) + Phase J (verkörperter Loop).
-- *Meilenstein:* das selbst-organisierte Sinnesareal bildet stabile, selektive Detektoren für
-  Weltzustände, und das Tierchen forscht/frisst getrieben von innerem Hunger.
-
-### Stufe 2 — Kleinkind (Neugier & Weltmodell)  · ✅ Neugier erledigt (Phase M) · Weltmodell offen
-Zwei Bausteine, die „Verstehen" anbahnen:
-- **Neugier:** Belohnung aus *Vorhersagefehler*/Neuheit → das Wesen exploriert auch ohne
-  äußere Belohnung (intrinsic motivation).
-- **Vorwärtsmodell:** ein Areal lernt, die *Folge* einer Handlung vorherzusagen (nächster
-  Sinneszustand). Das ist die Keimzelle von Planung und von „Bedeutung" (etwas verstehen =
-  seine Konsequenzen antizipieren können).
-- **Konzeptbildung:** wiederkehrende Muster werden über Rekrutierung (Phase I) zu stabilen,
-  dauerhaften Assemblies → ein wachsendes, geerdetes **Konzept-Vokabular**.
-- *Baut auf:* Phase I (Rekrutierung) + ein neues Prädiktionsareal (R-STDP auf Vorhersagefehler).
-- *Meilenstein:* das Wesen sagt einfache Handlungsfolgen vorher; neue Weltsituationen werden zu
-  neuen Konzepten, ohne alte zu überschreiben.
-
-### Stufe 3 — Erste Worte (Symbole & Erdung)  · ✅ ERLEDIGT (Phase S)
-Jetzt kommt der **Bezugsmensch** (du, oder ein Skript) ins Spiel: **Symbole/Token werden
-zeitgleich mit Erlebnissen präsentiert** (ein Token tritt mit einem Sinnesmuster oder einer
-Handlung gemeinsam auf). Hebb/STDP bindet *Symbol ↔ geerdetes Konzept* → **Benennen**: das
-Wesen lernt, dass ein Token für etwas steht, das es erlebt hat. Soziales Lernen: Symbol +
-Feedback (Belohnung) im Dialog.
-- *Baut auf:* Stufe 2 (Konzepte) + ein Sprach-/Symbolareal, gekoppelt an Sinnes-/Motorareale.
-- *Meilenstein:* das Wesen ordnet ein gelerntes Token der richtigen erlebten Situation zu
-  (und umgekehrt) — kleines, geerdetes Vokabular.
-
-### Stufe 4 — Kindersprache (Sequenz & einfache Syntax)  · ✅ Sequenzen K=2/3 (Phase T) · K≥4 + Antizipation X · offene Syntax bleibt Forschung
-Zeitliche Struktur: das Wesen lernt **Symbol-*Folgen*** (Reihenfolge zählt) über temporales
-STDP / rekurrente Reservoir-Dynamik → einfache Grammatik, Vorhersage des nächsten Tokens im
-Kontext, und **Komposition** geerdeter Symbole zu situationsgebundenen „Sätzen".
-- **Ehrlich:** Das ist *kein* LLM und wird auf SNN-Basis auf absehbare Zeit **nicht** offene,
-  flüssige Sprache erreichen. Realistisches Ziel: **kleines, geerdetes, kompositionelles
-  Kommunizieren** — was wohl näher an echtem „Verstehen" liegt als ein körperloser Textautomat,
-  aber bei weitem nicht so eloquent. Diese Stufe ist ein langer, offener Arc.
-- *Meilenstein:* korrektes Vorhersagen/Erzeugen kurzer, situationsgebundener Symbolfolgen.
-
-### Stufe 5 — Persönlichkeit & Erinnerung (das Selbst)  · 🔜 IN ARBEIT
-- **Episodisches Gedächtnis:** saliente Ereignisse hinterlassen dauerhafte Spuren
-  (neuromoduliert konsolidiert).
-- **Temperament/Wertesystem:** die individuelle Belohnungs- und Trieb-Geschichte formt
-  konsistente Verhaltensneigungen = **Persönlichkeit**. Andere „Erziehung" → anderes Wesen.
-- **Lange Ziele:** Handeln über Sekunden/Minuten hinweg, nicht nur Schritt für Schritt.
-- *Meilenstein:* zwei Wesen mit identischer Architektur, aber unterschiedlichem Leben, zeigen
-  reproduzierbar **unterschiedliche, stabile** Verhaltensprofile.
+1. **One continuous life.** The entire brain state (weights, thresholds `theta`, traces) is saved
+   to disk and loaded at startup. The being *exists* continuously, no reset per run. Continuity of
+   self is the root of personality.
+2. **Grounded.** Every concept and later every symbol is bound to *experienced* sensory and action
+   patterns — never a free-floating token. That fundamentally distinguishes this being from a
+   disembodied language model.
+3. **Maturation instead of preprogramming.** The brain *grows* (new areas/neurons) according to a
+   development plan or under capacity pressure (recruitment, Phase I). Abilities are unlocked by
+   making the body/world/caregiver richer — not hard-coded.
+4. **Stay local.** All new mechanisms must get by with local plasticity + neuromodulation
+   (dopamine = reward; later attention/arousal as global gating signals).
+5. **Measure honestly.** Every stage has an observable criterion ("how do we see that it works"),
+   in the style of the previous phases.
 
 ---
 
-## Querschnitt-Infrastruktur (zieht sich durch alle Stufen)
+## Development stages
 
-- **Reifung:** das Hirn fügt Areale/Neuronen nach Plan oder unter Kapazitätsdruck hinzu.
-- **Neuromodulation:** Dopamin (da), später Aufmerksamkeit (Acetylcholin-artig) und Erregung
-  (Noradrenalin-artig) als globale Signale, die Plastizität/Verstärkung gaten.
-- **Schlaf/Konsolidierung:** Offline-Replay stabilisiert Erinnerungen, ohne Neues zu
-  verlernen (ergänzt die Rekrutierung aus Phase I).
-- **Beobachtbarkeit:** `viz/` + Lebenslog, um dem Wesen beim Wachsen zuzusehen (sein „Tagebuch":
-  Rezeptive Felder, Pfade, Konzept-Landkarten, Kennzahlen über die Lebenszeit).
-- **Determinismus & Reproduzierbarkeit:** weiterhin LCG statt RNG-Builtins, Zustände versioniert.
+### Stage 0 — Birth & memory (persistence)  · ✅ DONE
+The being gets a **lasting self**: serialization of the entire network state (`save/load` for
+weights, `theta`, per-area configuration) and a top-level **life loop** that loads the state at
+startup, lives/learns for a while, and saves it again. Plus a **life log** (what happened, metrics
+over time).
+- *Builds on:* `get/set_theta`, `get/set_weights`, `write_weights`.
+- *Milestone:* stop and restart the container → the being continues where it was (food rate is
+  retained, not back to random).
+
+### Stage 1 — Infant (sensorimotor, learning perception)  · ✅ DONE (Phase K + L)
+Today the "eyes" are hard-wired (place cells). Now the **sensory area learns by itself** via STDP
++ lateral inhibition (Phase C) from the raw stimulus stream — the being learns to *see*, not just
+to act. Plus **inner drives**: energy/hunger as homeostasis → intrinsic motivation (acting to hold
+a set point) instead of externally set reward.
+- *Builds on:* Phase C (self-organization) + Phase J (embodied loop).
+- *Milestone:* the self-organized sensory area forms stable, selective detectors for world states,
+  and the little creature explores/eats driven by inner hunger.
+
+### Stage 2 — Toddler (curiosity & world model)  · ✅ curiosity done (Phase M) · world model open
+Two building blocks that set up "understanding":
+- **Curiosity:** reward from *prediction error*/novelty → the being explores even without external
+  reward (intrinsic motivation).
+- **Forward model:** an area learns to predict the *consequence* of an action (the next sensory
+  state). This is the seed of planning and of "meaning" (understanding something = being able to
+  anticipate its consequences).
+- **Concept formation:** recurring patterns become stable, lasting assemblies via recruitment
+  (Phase I) → a growing, grounded **concept vocabulary**.
+- *Builds on:* Phase I (recruitment) + a new prediction area (R-STDP on prediction error).
+- *Milestone:* the being predicts simple action sequences; new world situations become new
+  concepts without overwriting old ones.
+
+### Stage 3 — First words (symbols & grounding)  · ✅ DONE (Phase S)
+Now the **caregiver** (you, or a script) comes into play: **symbols/tokens are presented
+simultaneously with experiences** (a token co-occurs with a sensory pattern or an action). Hebb/STDP
+binds *symbol ↔ grounded concept* → **naming**: the being learns that a token stands for something
+it has experienced. Social learning: symbol + feedback (reward) in dialogue.
+- *Builds on:* stage 2 (concepts) + a language/symbol area coupled to sensory/motor areas.
+- *Milestone:* the being assigns a learned token to the right experienced situation (and vice
+  versa) — a small, grounded vocabulary.
+
+### Stage 4 — Child speech (sequence & simple syntax)  · ✅ sequences K=2/3 (Phase T) · K≥4 + anticipation X · open syntax remains research
+Temporal structure: the being learns **symbol *sequences*** (order matters) via temporal STDP /
+recurrent reservoir dynamics → simple grammar, prediction of the next token in context, and
+**composition** of grounded symbols into situation-bound "sentences".
+- **Honestly:** this is *not* an LLM and will, on an SNN basis, **not** reach open, fluent language
+  for the foreseeable future. Realistic goal: **small, grounded, compositional communicating** —
+  which is probably closer to real "understanding" than a disembodied text machine, but by no means
+  as eloquent. This stage is a long, open arc.
+- *Milestone:* correctly predicting/generating short, situation-bound symbol sequences.
+
+### Stage 5 — Personality & memory (the self)  · 🔜 IN PROGRESS
+- **Episodic memory:** salient events leave lasting traces (neuromodulated, consolidated).
+- **Temperament/value system:** the individual reward and drive history shapes consistent
+  behavioral tendencies = **personality**. A different "upbringing" → a different being.
+- **Long goals:** acting over seconds/minutes, not just step by step.
+- *Milestone:* two beings with identical architecture but different lives show reproducibly
+  **different, stable** behavioral profiles.
 
 ---
 
-## Ehrliche Grenzen
+## Cross-cutting infrastructure (runs through all stages)
 
-- **Sprache** im LLM-Sinn ist mit diesem Ansatz nicht das Ziel und nicht in Reichweite. Der Weg
-  zielt auf *geerdete, kleine, kompositionelle* Kommunikation — bewusst bescheiden, dafür echt
-  verankert im Erleben des Wesens.
-- Jede Stufe ab 2 ist **echte Forschung** mit offenem Ausgang; Stufen 3–4 können lange dauern
-  oder Architektur-Umwege brauchen. Wir gehen Stufe für Stufe, mit messbaren Meilensteinen, und
-  korrigieren ehrlich, wenn etwas nicht trägt (wie bei der verworfenen 2-Schicht-Tiefe, Phase H).
-- „Persönlichkeit" meint hier ein **konsistentes, durch Erleben geformtes Verhaltensprofil** —
-  kein Bewusstseinsanspruch.
+- **Maturation:** the brain adds areas/neurons by plan or under capacity pressure.
+- **Neuromodulation:** dopamine (da), later attention (acetylcholine-like) and arousal
+  (noradrenaline-like) as global signals that gate plasticity/reinforcement.
+- **Sleep/consolidation:** offline replay stabilizes memories without unlearning new things
+  (complements the recruitment from Phase I).
+- **Observability:** `viz/` + life log, to watch the being grow (its "diary": receptive fields,
+  paths, concept maps, metrics over the lifetime).
+- **Determinism & reproducibility:** still LCG instead of RNG built-ins, states versioned.
 
-### Motor-Skalierung — offene Forschungs-Wand
+---
 
-Die verkörperte Welt (`--live`/`--watch`) läuft auf **12×10** (größte verifiziert *jagende*
-Welt). Größere Welten sind getestet und liefern einen klaren, ehrlichen Befund:
+## Honest limits
 
-- **Das Perzept skaliert.** Die selbst-organisierte, entwirrte Sicht kodiert die Futterrichtung
-  auch in einer 21×21-Welt sauber: ein linearer Dekoder liest die Richtung aus dem `sx`-Code zu
-  **0.95** (Zufall ≈ 0.5). Die Sehkarte ist *nicht* der Engpass.
-- **Der Motor skaliert (noch) nicht.** Der lokale R-STDP-Motor (im Kern REINFORCE) erreicht
-  jenseits ~12×10 keine Jagd-Kompetenz. Gemessen als „wählt die gierige Politik eine
-  distanz-verringernde Aktion?" (policy-correct, Zufall ≈ 0.5) auf 15×15:
+- **Language** in the LLM sense is not the goal of this approach and is not within reach. The path
+  aims at *grounded, small, compositional* communication — deliberately modest, but genuinely
+  anchored in the being's experience.
+- Every stage from 2 on is **real research** with an open outcome; stages 3–4 may take a long time
+  or require architectural detours. We go stage by stage, with measurable milestones, and correct
+  honestly when something doesn't hold up (as with the discarded 2-layer depth, Phase H).
+- "Personality" here means a **consistent behavioral profile shaped by experience** — no claim of
+  consciousness.
 
-  | Lernregel | policy-correct | jagt? |
+### Motor scaling — open research wall
+
+The embodied world (`--live`/`--watch`) runs at **12×10** (the largest verified *hunting* world).
+Larger worlds have been tested and yield a clear, honest finding:
+
+- **The percept scales.** The self-organized, disentangled vision encodes the food direction
+  cleanly even in a 21×21 world: a linear decoder reads the direction from the `sx` code to
+  **0.95** (random ≈ 0.5). The vision map is *not* the bottleneck.
+- **The motor does not scale (yet).** The local R-STDP motor (REINFORCE at its core) reaches no
+  hunting competence beyond ~12×10. Measured as "does the greedy policy choose a
+  distance-reducing action?" (policy-correct, random ≈ 0.5) on 15×15:
+
+  | Learning rule | policy-correct | hunts? |
   |-----------|----------------|-------|
-  | Skalar-Belohnung, gierig (Original) | ~0.50 | nein |
-  | per-Aktion-Gutschrift (`apply_reward_vec`) | ~0.62 | nein |
-  | + schwächere WTA-Hemmung + höhere lr | ~0.67 | nein |
-  | nötig | ~0.85 | — |
+  | scalar reward, greedy (original) | ~0.50 | no |
+  | per-action credit (`apply_reward_vec`) | ~0.62 | no |
+  | + weaker WTA inhibition + higher lr | ~0.67 | no |
+  | needed | ~0.85 | — |
 
-  Die per-Aktion-Gutschrift + Exploration **verbessern** das Lernen messbar (0.50 → 0.67), aber
-  die Lücke zu den überwacht erreichbaren 0.95 ist die bekannte **REINFORCE-Ineffizienz**: ein
-  hochvarianter, schwacher Lehrer („Manhattan verringert", für diagonales Futter sind 2/4
-  Aktionen korrekt) trägt das Credit-Assignment über den großen Zustandsraum nicht.
-- **Nächster Forschungsschritt:** stärkeres lokales Credit-Assignment fürs Handeln — ein
-  spikender **Actor-Critic** (gelernter Wert-Baseline statt roher ±1-Belohnung, Advantage-
-  moduliert) oder ein dichteres, geerdetes Reward-Shaping. Rein lokal bleiben (Leitprinzip 4).
+  The per-action credit + exploration **improve** the learning measurably (0.50 → 0.67), but the
+  gap to the supervised-achievable 0.95 is the well-known **REINFORCE inefficiency**: a
+  high-variance, weak teacher ("Manhattan decreases", for diagonal food 2/4 actions are correct)
+  doesn't carry the credit assignment across the large state space.
+- **Next research step:** stronger local credit assignment for action — a spiking **actor-critic**
+  (a learned value baseline instead of raw ±1 reward, advantage-modulated) or a denser, grounded
+  reward shaping. Stay purely local (guiding principle 4).
 
 ---
 
-## Nächster konkreter Schritt
+## Next concrete step
 
-**Stufe 5 — Persönlichkeit & Erinnerung.** Das Wesen lebt durchgehend, sieht, jagt, ist neugierig,
-meidet Gefahr und antizipiert (Stufen 0–4 stehen). Jetzt das **Selbst**: aus der *individuellen
-Lebensgeschichte* ein konsistentes, stabiles Verhaltensprofil formen.
+**Stage 5 — personality & memory.** The being lives continuously, sees, hunts, is curious, avoids
+danger and anticipates (stages 0–4 are in place). Now the **self**: shaping a consistent, stable
+behavioral profile from the *individual life history*.
 
-Konkreter erster Brocken — **Temperament aus Erleben** (`--phase Y` als validierter Mechanismus,
-dann in `--live` integriert): zwei Wesen mit *identischer Architektur*, aber unterschiedlichem
-Leben (z. B. eines in einer kargen/gefährlichen, eines in einer reichen/sicheren Welt aufgewachsen)
-entwickeln reproduzierbar **unterschiedliche, stabile** Verhaltensneigungen (Vorsicht vs. Wagemut,
-Explorations- vs. Fress-Drang). Trägt der dopaminerge/Trieb-Verlauf einen messbaren,
-persistierenden Charakter? Ergänzend: **episodisches Gedächtnis** (saliente Ereignisse
-hinterlassen dauerhafte, neuromoduliert konsolidierte Spuren).
+A concrete first chunk — **temperament from experience** (`--phase Y` as a validated mechanism,
+then integrated into `--live`): two beings with *identical architecture* but different lives (e.g.
+one raised in a barren/dangerous world, one in a rich/safe world) develop reproducibly
+**different, stable** behavioral tendencies (caution vs. boldness, exploration vs. eating drive).
+Does the dopaminergic/drive trajectory carry a measurable, persisting character? In addition:
+**episodic memory** (salient events leave lasting, neuromodulated, consolidated traces).
 
-*Meilenstein (aus Stufe 5):* zwei identisch gebaute Wesen mit unterschiedlicher Biografie zeigen
-reproduzierbar unterschiedliche, stabile Verhaltensprofile — Persönlichkeit als geformtes,
-nicht einkodiertes Verhalten.
+*Milestone (from stage 5):* two identically built beings with different biographies show
+reproducibly different, stable behavioral profiles — personality as shaped, not hard-coded
+behavior.

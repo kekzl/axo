@@ -22,7 +22,7 @@ int main() {
         CUDA_CHECK(cudaMemcpy(&W, dW, 4, cudaMemcpyDeviceToHost));
         CHECK_NEAR(W, 0.50, 1e-6);   // 0.55 - 0.05
     }
-    // rstdp_accumulate: elig = elig*decay + dw, kein W beteiligt
+    // rstdp_accumulate: elig = elig*decay + dw, no W involved
     {
         StdpParams p; p.a_plus = 0.1f; p.a_minus = 0.2f;
         float elig = 0.0f, pre_tr = 0.8f, post_tr = 0.3f;
@@ -36,12 +36,12 @@ int main() {
         CUDA_CHECK(cudaMemcpy(dqt, &post_tr, 4, cudaMemcpyHostToDevice));
         CUDA_CHECK(cudaMemcpy(dpre, &pre, 1, cudaMemcpyHostToDevice));
         CUDA_CHECK(cudaMemcpy(dpost, &post, 1, cudaMemcpyHostToDevice));
-        // post feuert -> dw = a_plus*pre_tr = 0.08; elig = 0*0.9 + 0.08
+        // post fires -> dw = a_plus*pre_tr = 0.08; elig = 0*0.9 + 0.08
         rstdp_accumulate(de, dpre, dpost, dpt, dqt, 1, 1, p, /*decay=*/0.9f);
         CUDA_CHECK(cudaDeviceSynchronize());
         CUDA_CHECK(cudaMemcpy(&elig, de, 4, cudaMemcpyDeviceToHost));
         CHECK_NEAR(elig, 0.08, 1e-6);
-        // nur pre feuert -> dw = -a_minus*post_tr = -0.06; elig = 0.08*0.9 - 0.06
+        // only pre fires -> dw = -a_minus*post_tr = -0.06; elig = 0.08*0.9 - 0.06
         pre = 1; post = 0;
         CUDA_CHECK(cudaMemcpy(dpre, &pre, 1, cudaMemcpyHostToDevice));
         CUDA_CHECK(cudaMemcpy(dpost, &post, 1, cudaMemcpyHostToDevice));

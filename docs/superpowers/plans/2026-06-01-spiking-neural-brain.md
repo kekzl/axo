@@ -1,36 +1,36 @@
-# Neuromorphes kontinuierlich lernendes Hirn — Implementierungsplan (Phase 0–3)
+# Neuromorphic Continually Learning Brain — Implementation Plan (Phase 0–3)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Ein spikendes neuronales Netz (SNN) from scratch in C++23/CUDA, das auf einer RTX 5090 läuft und über lokales STDP unüberwacht MNIST-Ziffern lernt — bis sich Rezeptive Felder sichtbar selbst organisieren.
+**Goal:** A spiking neural network (SNN) from scratch in C++23/CUDA, running on an RTX 5090 and learning MNIST digits unsupervised via local STDP — until receptive fields visibly self-organize.
 
-**Architecture:** Taktgetriebener Simulator. Pro Zeitschritt: Poisson-Encoding der Eingabe → synaptischer Strom (dense matvec über binäre Spikes) → laterale Hemmung → LIF-Neuronen-Update mit adaptiver Schwelle (Homöostase) → Trace-Update → STDP-Gewichtsupdate. Alles auf der GPU; nur Spike-/Gewichts-Dumps gehen als Binärdateien an einen Python-Visualisierer.
+**Architecture:** Clock-driven simulator. Per time step: Poisson encoding of the input → synaptic current (dense matvec over binary spikes) → lateral inhibition → LIF neuron update with adaptive threshold (homeostasis) → trace update → STDP weight update. Everything on the GPU; only spike/weight dumps go to a Python visualizer as binary files.
 
-**Tech Stack:** C++23, CUDA 13.3 (`nvcc --std=c++23`, `sm_120`), cuRAND, CMake + CTest, Docker (`nvidia/cuda:13.3.*-devel`) via Compose mit GPU-Passthrough, Python+matplotlib (separater Container) für Visualisierung. Tests: dependency-freie Header-Macros (`tests/check.h`), registriert über CTest.
+**Tech Stack:** C++23, CUDA 13.3 (`nvcc --std=c++23`, `sm_120`), cuRAND, CMake + CTest, Docker (`nvidia/cuda:13.3.*-devel`) via Compose with GPU passthrough, Python+matplotlib (separate container) for visualization. Tests: dependency-free header macros (`tests/check.h`), registered via CTest.
 
-**Konventionen:** Einheiten — Zeit in ms, Raten in Hz. Membranpotenzial dimensionslos (`v_rest=0`). Gewichtsmatrix `W` ist row-major `[n_post][n_pre]`, Index `j*n_pre + i`. Spikes sind `unsigned char` (0/1). Alle Kernel-Launches mit `blockDim=256`.
+**Conventions:** Units — time in ms, rates in Hz. Membrane potential dimensionless (`v_rest=0`). The weight matrix `W` is row-major `[n_post][n_pre]`, index `j*n_pre + i`. Spikes are `unsigned char` (0/1). All kernel launches use `blockDim=256`.
 
 ---
 
-## Dateistruktur
+## File structure
 
 ```
 cllm/
 ├── docker/Dockerfile                # CUDA 13.3 devel + cmake + python-viz tools
 ├── docker-compose.yml               # services: build (GPU), viz
-├── CMakeLists.txt                   # Top-Level, C++23/CUDA, CTest
+├── CMakeLists.txt                   # top-level, C++23/CUDA, CTest
 ├── src/
-│   ├── config.cuh                   # LifParams, StdpParams, NetParams, Konstanten
-│   ├── cuda_check.cuh               # CUDA_CHECK Fehler-Makro
-│   ├── neuron.cuh / neuron.cu       # LIF-Update-Kernel
-│   ├── encoder.cuh / encoder.cu     # Poisson-Rate-Encoding (cuRAND)
-│   ├── synapse.cuh / synapse.cu     # Strom-matvec, Trace-Update, STDP, Inhibition
-│   ├── network.cuh / network.cu     # Device-Arrays, ein Zeitschritt, Verdrahtung
-│   ├── mnist.h / mnist.cpp          # MNIST-IDX-Loader (host)
-│   ├── io.h / io.cpp                # Binär-Dump von Spikes/Gewichten
-│   └── main.cu                      # Experiment-Treiber (CLI: phase wählbar)
+│   ├── config.cuh                   # LifParams, StdpParams, NetParams, constants
+│   ├── cuda_check.cuh               # CUDA_CHECK error macro
+│   ├── neuron.cuh / neuron.cu       # LIF update kernel
+│   ├── encoder.cuh / encoder.cu     # Poisson rate encoding (cuRAND)
+│   ├── synapse.cuh / synapse.cu     # current matvec, trace update, STDP, inhibition
+│   ├── network.cuh / network.cu     # device arrays, one time step, wiring
+│   ├── mnist.h / mnist.cpp          # MNIST IDX loader (host)
+│   ├── io.h / io.cpp                # binary dump of spikes/weights
+│   └── main.cu                      # experiment driver (CLI: phase selectable)
 ├── tests/
-│   ├── check.h                      # CHECK/CHECK_NEAR/REPORT Makros
+│   ├── check.h                      # CHECK/CHECK_NEAR/REPORT macros
 │   ├── test_neuron.cu
 │   ├── test_encoder.cu
 │   ├── test_synapse.cu
@@ -39,20 +39,20 @@ cllm/
 │   ├── requirements.txt
 │   ├── plot_raster.py
 │   └── plot_receptive_fields.py
-└── data/                            # MNIST .idx Dateien (gitignored)
+└── data/                            # MNIST .idx files (gitignored)
 ```
 
 ---
 
-# PHASE 0 — Gerüst
+# PHASE 0 — Scaffold
 
-### Task 0.1: Repo-Grundgerüst & .gitignore
+### Task 0.1: Repo base scaffold & .gitignore
 
 **Files:**
 - Create: `.gitignore`
 - Create: `README.md`
 
-- [ ] **Step 1: .gitignore schreiben**
+- [ ] **Step 1: Write .gitignore**
 
 ```gitignore
 /build/
@@ -63,20 +63,20 @@ __pycache__/
 viz/out/
 ```
 
-- [ ] **Step 2: README.md schreiben**
+- [ ] **Step 2: Write README.md**
 
 ```markdown
-# cllm — Neuromorphes kontinuierlich lernendes Hirn
+# cllm — Neuromorphic Continually Learning Brain
 
-SNN in C++23/CUDA, lernt unüberwacht via STDP. Läuft auf RTX 5090 (sm_120, CUDA 13.3).
+SNN in C++23/CUDA, learns unsupervised via STDP. Runs on RTX 5090 (sm_120, CUDA 13.3).
 
-## Build & Test (im Container)
+## Build & Test (in the container)
     docker compose run --rm build bash -c "cmake -S . -B build && cmake --build build -j && ctest --test-dir build --output-on-failure"
 
-## Experiment laufen lassen
+## Run the experiment
     docker compose run --rm build ./build/cllm --phase 1
 
-## Visualisieren
+## Visualize
     docker compose run --rm viz python viz/plot_raster.py
 ```
 
@@ -89,20 +89,20 @@ git commit -m "chore: repo scaffold"
 
 ---
 
-### Task 0.2: Docker-Umgebung
+### Task 0.2: Docker environment
 
 **Files:**
 - Create: `docker/Dockerfile`
 - Create: `docker-compose.yml`
 
-- [ ] **Step 1: Dockerfile schreiben**
+- [ ] **Step 1: Write the Dockerfile**
 
 ```dockerfile
-# NVIDIA hat (Stand Phase 0) kein fertiges 13.3-Image; daher 13.2.1-devel als
-# Basis (bringt das CUDA-apt-Repo mit) und das 13.3-Toolkit per apt nachinstallieren.
-# g++-14 ist zwingend: Ubuntu-24.04-Standard gcc-13 trägt C++23 nicht, nvcc fällt
-# sonst still auf C++17 zurück. Dieses Rezept ist auf der RTX 5090 verifiziert
-# (__cplusplus=202302, Kernel lief).
+# As of Phase 0, NVIDIA has no ready-made 13.3 image; therefore use 13.2.1-devel as
+# the base (it brings the CUDA apt repo with it) and install the 13.3 toolkit via apt.
+# g++-14 is mandatory: the Ubuntu 24.04 default gcc-13 does not support C++23, and
+# nvcc otherwise silently falls back to C++17. This recipe is verified on the RTX 5090
+# (__cplusplus=202302, kernel ran).
 FROM nvidia/cuda:13.2.1-devel-ubuntu24.04
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -110,8 +110,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     g++-14 cmake ninja-build ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Verifizierte Toolchain als Default — CMake liest CUDACXX/CUDAHOSTCXX/CXX/CC automatisch.
-# g++-14 auch für reine .cpp-Dateien, damit Host- und Device-Host-Compiler identisch sind.
+# Verified toolchain as default — CMake reads CUDACXX/CUDAHOSTCXX/CXX/CC automatically.
+# g++-14 also for pure .cpp files, so that the host and device-host compilers are identical.
 ENV PATH=/usr/local/cuda-13.3/bin:${PATH}
 ENV CUDACXX=/usr/local/cuda-13.3/bin/nvcc
 ENV CUDAHOSTCXX=g++-14
@@ -121,7 +121,7 @@ ENV CC=gcc-14
 WORKDIR /workspace
 ```
 
-- [ ] **Step 2: docker-compose.yml schreiben**
+- [ ] **Step 2: Write docker-compose.yml**
 
 ```yaml
 services:
@@ -148,15 +148,15 @@ services:
     command: bash -c "pip install -q -r viz/requirements.txt && bash"
 ```
 
-- [ ] **Step 3: Build des Images testen**
+- [ ] **Step 3: Test the image build**
 
 Run: `docker compose build build`
-Expected: Image baut fehlerfrei durch.
+Expected: image builds through without errors.
 
-- [ ] **Step 4: GPU im Container sichtbar?**
+- [ ] **Step 4: Is the GPU visible in the container?**
 
 Run: `docker compose run --rm build nvidia-smi`
-Expected: RTX 5090 wird gelistet. (Falls nicht: NVIDIA Container Toolkit auf dem Host prüfen — das ist eine Host-Voraussetzung, kein Code-Problem.)
+Expected: the RTX 5090 is listed. (If not: check the NVIDIA Container Toolkit on the host — that is a host prerequisite, not a code problem.)
 
 - [ ] **Step 5: Commit**
 
@@ -167,14 +167,14 @@ git commit -m "chore: docker cuda 13.3 build + viz services"
 
 ---
 
-### Task 0.3: CMake + C++23/CUDA-Toolchain-Smoke-Test
+### Task 0.3: CMake + C++23/CUDA toolchain smoke test
 
 **Files:**
 - Create: `CMakeLists.txt`
 - Create: `src/cuda_check.cuh`
-- Create: `src/main.cu` (vorläufiger Smoke-Test)
+- Create: `src/main.cu` (preliminary smoke test)
 
-- [ ] **Step 1: cuda_check.cuh schreiben**
+- [ ] **Step 1: Write cuda_check.cuh**
 
 ```cpp
 #pragma once
@@ -193,7 +193,7 @@ git commit -m "chore: docker cuda 13.3 build + viz services"
     } while (0)
 ```
 
-- [ ] **Step 2: Vorläufige main.cu schreiben (trivialer Kernel)**
+- [ ] **Step 2: Write the preliminary main.cu (trivial kernel)**
 
 ```cpp
 #include <cstdio>
@@ -215,7 +215,7 @@ int main() {
 }
 ```
 
-- [ ] **Step 3: CMakeLists.txt schreiben**
+- [ ] **Step 3: Write CMakeLists.txt**
 
 ```cmake
 cmake_minimum_required(VERSION 3.28)
@@ -229,9 +229,9 @@ set(CMAKE_CUDA_ARCHITECTURES 120)   # Blackwell sm_120 (RTX 5090)
 
 enable_testing()
 
-# Kern-Bibliothek (wird ab Phase 1 gefüllt)
+# Core library (populated starting in Phase 1)
 add_library(cllm_core)
-target_sources(cllm_core PRIVATE src/main_stub.cu)   # ersetzt in Phase 1
+target_sources(cllm_core PRIVATE src/main_stub.cu)   # replaced in Phase 1
 target_include_directories(cllm_core PUBLIC src)
 
 add_executable(cllm src/main.cu)
@@ -239,18 +239,18 @@ target_link_libraries(cllm PRIVATE cllm_core)
 find_library(CURAND_LIB curand HINTS ${CUDAToolkit_LIBRARY_DIR})
 ```
 
-> Hinweis: In Phase 0 existiert `cllm_core` noch ohne echte Quellen. Lege eine leere `src/main_stub.cu` mit nur `// placeholder` an, damit die Library baut; sie wird in Task 1.1 durch echte Quellen ersetzt.
+> Note: In Phase 0, `cllm_core` still exists without real sources. Create an empty `src/main_stub.cu` with just `// placeholder` so the library builds; it is replaced by real sources in Task 1.1.
 
-- [ ] **Step 4: Leere main_stub.cu anlegen**
+- [ ] **Step 4: Create an empty main_stub.cu**
 
 ```cpp
-// placeholder, wird in Phase 1 ersetzt
+// placeholder, replaced in Phase 1
 ```
 
-- [ ] **Step 5: Build & Smoke-Test**
+- [ ] **Step 5: Build & smoke test**
 
 Run: `docker compose run --rm build bash -c "cmake -S . -B build -G Ninja && cmake --build build -j && ./build/cllm"`
-Expected: Ausgabe `kernel ok: 0 1 4 ... 49`
+Expected: output `kernel ok: 0 1 4 ... 49`
 
 - [ ] **Step 6: Commit**
 
@@ -261,16 +261,16 @@ git commit -m "build: cmake c++23/cuda toolchain + kernel smoke test"
 
 ---
 
-# PHASE 1 — Simulator-Kern (LIF + statische Synapsen, kein Lernen)
+# PHASE 1 — Simulator core (LIF + static synapses, no learning)
 
-### Task 1.1: Konfig-Typen & Test-Harness
+### Task 1.1: Config types & test harness
 
 **Files:**
 - Create: `src/config.cuh`
 - Create: `tests/check.h`
 - Modify: `CMakeLists.txt`
 
-- [ ] **Step 1: config.cuh schreiben**
+- [ ] **Step 1: Write config.cuh**
 
 ```cpp
 #pragma once
@@ -278,16 +278,16 @@ git commit -m "build: cmake c++23/cuda toolchain + kernel smoke test"
 struct LifParams {
     float v_rest    = 0.0f;
     float v_reset   = 0.0f;
-    float v_thresh  = 1.0f;    // Basis-Schwelle
-    float tau_m     = 20.0f;   // ms, Membran-Zeitkonstante
-    float dt        = 1.0f;    // ms, Zeitschritt
-    float theta_plus = 0.0f;   // Homöostase-Inkrement (Phase 1: 0)
-    float tau_theta = 1.0e4f;  // ms, Schwellen-Abklingen
+    float v_thresh  = 1.0f;    // base threshold
+    float tau_m     = 20.0f;   // ms, membrane time constant
+    float dt        = 1.0f;    // ms, time step
+    float theta_plus = 0.0f;   // homeostasis increment (Phase 1: 0)
+    float tau_theta = 1.0e4f;  // ms, threshold decay
 };
 
 struct StdpParams {
-    float a_plus    = 0.0f;    // Potenzierungs-Lernrate (Phase 1: 0)
-    float a_minus   = 0.0f;    // Depressions-Lernrate (Phase 1: 0)
+    float a_plus    = 0.0f;    // potentiation learning rate (Phase 1: 0)
+    float a_minus   = 0.0f;    // depression learning rate (Phase 1: 0)
     float tau_pre   = 20.0f;   // ms
     float tau_post  = 20.0f;   // ms
     float w_max     = 1.0f;
@@ -296,7 +296,7 @@ struct StdpParams {
 struct NetParams {
     int   n_pre   = 0;
     int   n_post  = 0;
-    float w_inh   = 0.0f;      // laterale Hemmung (Phase 1: 0)
+    float w_inh   = 0.0f;      // lateral inhibition (Phase 1: 0)
     LifParams  lif{};
     StdpParams stdp{};
 };
@@ -305,7 +305,7 @@ constexpr int BLOCK = 256;
 inline int grid(int n) { return (n + BLOCK - 1) / BLOCK; }
 ```
 
-- [ ] **Step 2: tests/check.h schreiben**
+- [ ] **Step 2: Write tests/check.h**
 
 ```cpp
 #pragma once
@@ -329,9 +329,9 @@ static int g_failures = 0;
         return 1; } std::printf("OK\n"); return 0; } while (0)
 ```
 
-- [ ] **Step 3: CMakeLists.txt um Test-Helfer ergänzen**
+- [ ] **Step 3: Extend CMakeLists.txt with the test helpers**
 
-Ersetze den Block ab `add_library(cllm_core)` durch:
+Replace the block starting at `add_library(cllm_core)` with:
 
 ```cmake
 add_library(cllm_core)
@@ -359,15 +359,15 @@ foreach(t test_neuron test_encoder test_synapse test_network)
 endforeach()
 ```
 
-> `find_library(CURAND_LIB ...)` muss VOR `target_link_libraries(cllm_core ... ${CURAND_LIB})` stehen — verschiebe die `find_library`-Zeile entsprechend nach oben. Lösche die alte `src/main_stub.cu`-Zeile und die Datei.
+> `find_library(CURAND_LIB ...)` must come BEFORE `target_link_libraries(cllm_core ... ${CURAND_LIB})` — move the `find_library` line up accordingly. Delete the old `src/main_stub.cu` line and the file.
 
-- [ ] **Step 4: main_stub.cu löschen**
+- [ ] **Step 4: Delete main_stub.cu**
 
 ```bash
 git rm src/main_stub.cu
 ```
 
-- [ ] **Step 5: Commit** (baut noch nicht — Quellen folgen in den nächsten Tasks)
+- [ ] **Step 5: Commit** (does not build yet — sources follow in the next tasks)
 
 ```bash
 git add src/config.cuh tests/check.h CMakeLists.txt
@@ -376,13 +376,13 @@ git commit -m "feat: config types + test harness + cmake test wiring"
 
 ---
 
-### Task 1.2: LIF-Neuron — Leaky Integration
+### Task 1.2: LIF neuron — leaky integration
 
 **Files:**
 - Create: `src/neuron.cuh`, `src/neuron.cu`
 - Test: `tests/test_neuron.cu`
 
-- [ ] **Step 1: Failing test schreiben (Integration ohne Spike)**
+- [ ] **Step 1: Write a failing test (integration without a spike)**
 
 `tests/test_neuron.cu`:
 
@@ -421,12 +421,12 @@ int main() {
 }
 ```
 
-- [ ] **Step 2: Test baut/läuft → fehlschlägt (kein neuron.cuh)**
+- [ ] **Step 2: Test builds/runs → fails (no neuron.cuh)**
 
 Run: `docker compose run --rm build bash -c "cmake -S . -B build -G Ninja && cmake --build build --target test_neuron"`
-Expected: Compile-Fehler (`neuron.cuh` fehlt).
+Expected: compile error (`neuron.cuh` missing).
 
-- [ ] **Step 3: neuron.cuh + neuron.cu schreiben**
+- [ ] **Step 3: Write neuron.cuh + neuron.cu**
 
 `src/neuron.cuh`:
 
@@ -434,7 +434,7 @@ Expected: Compile-Fehler (`neuron.cuh` fehlt).
 #pragma once
 #include "config.cuh"
 
-// Ein LIF-Zeitschritt für n Neuronen. Schreibt Spikes (0/1) nach `spikes`.
+// One LIF time step for n neurons. Writes spikes (0/1) to `spikes`.
 void lif_update(float* v, float* theta, const float* I,
                 unsigned char* spikes, int n, LifParams p);
 ```
@@ -470,7 +470,7 @@ void lif_update(float* v, float* theta, const float* I,
 }
 ```
 
-- [ ] **Step 4: Test grün**
+- [ ] **Step 4: Test green**
 
 Run: `docker compose run --rm build bash -c "cmake --build build --target test_neuron && ./build/test_neuron"`
 Expected: `OK`
@@ -484,17 +484,17 @@ git commit -m "feat: LIF neuron leaky integration kernel"
 
 ---
 
-### Task 1.3: LIF-Neuron — Schwelle, Spike & Reset
+### Task 1.3: LIF neuron — threshold, spike & reset
 
 **Files:**
 - Modify: `tests/test_neuron.cu`
 
-- [ ] **Step 1: Zweiten Testfall ergänzen (Spike & Reset)**
+- [ ] **Step 1: Add a second test case (spike & reset)**
 
-Füge in `tests/test_neuron.cu` VOR `REPORT();` ein:
+Insert into `tests/test_neuron.cu` BEFORE `REPORT();`:
 
 ```cpp
-    // Spike-Fall: v knapp unter Schwelle, großer Strom -> feuert, reset auf v_reset
+    // Spike case: v just below threshold, large current -> fires, reset to v_reset
     {
         float v2 = 0.99f, th2 = 0.0f, I2 = 1.0f; unsigned char s2 = 0;
         float *dv, *dth, *dI; unsigned char *ds;
@@ -508,9 +508,9 @@ Füge in `tests/test_neuron.cu` VOR `REPORT();` ein:
         CUDA_CHECK(cudaDeviceSynchronize());
         CUDA_CHECK(cudaMemcpy(&v2, dv, 4, cudaMemcpyDeviceToHost));
         CUDA_CHECK(cudaMemcpy(&s2, ds, 1, cudaMemcpyDeviceToHost));
-        // v = 0.99 + (1/20)*(-0.99 + 1.0) = 0.99 + 0.0005 = 0.9905 < 1.0 -> kein Spike
+        // v = 0.99 + (1/20)*(-0.99 + 1.0) = 0.99 + 0.0005 = 0.9905 < 1.0 -> no spike
         CHECK(s2 == 0);
-        // jetzt mit v knapp über Schwelle erzwingen
+        // now force it with v just above the threshold
         v2 = 1.5f; CUDA_CHECK(cudaMemcpy(dv, &v2, 4, cudaMemcpyHostToDevice));
         lif_update(dv, dth, dI, ds, 1, p2);
         CUDA_CHECK(cudaDeviceSynchronize());
@@ -521,7 +521,7 @@ Füge in `tests/test_neuron.cu` VOR `REPORT();` ein:
     }
 ```
 
-- [ ] **Step 2: Test laufen lassen (sollte direkt grün sein — Kernel kann das schon)**
+- [ ] **Step 2: Run the test (should be green right away — the kernel already handles this)**
 
 Run: `docker compose run --rm build bash -c "cmake --build build --target test_neuron && ./build/test_neuron"`
 Expected: `OK`
@@ -535,13 +535,13 @@ git commit -m "test: LIF threshold spike + reset behaviour"
 
 ---
 
-### Task 1.4: Poisson-Encoder
+### Task 1.4: Poisson encoder
 
 **Files:**
 - Create: `src/encoder.cuh`, `src/encoder.cu`
 - Test: `tests/test_encoder.cu`
 
-- [ ] **Step 1: Failing test schreiben (statistische Rate)**
+- [ ] **Step 1: Write a failing test (statistical rate)**
 
 `tests/test_encoder.cu`:
 
@@ -555,7 +555,7 @@ git commit -m "test: LIF threshold spike + reset behaviour"
 int main() {
     const int n = 1000;
     const float dt = 1.0f;          // ms
-    const float rate_hz = 100.0f;   // erwartete p = 100*1/1000 = 0.1 pro Schritt
+    const float rate_hz = 100.0f;   // expected p = 100*1/1000 = 0.1 per step
     std::vector<float> rates(n, rate_hz);
 
     float* d_rates; unsigned char* d_spk;
@@ -573,26 +573,26 @@ int main() {
         for (int i = 0; i < n; ++i) total += h_spk[i];
     }
     double observed_p = double(total) / (double(n) * steps);
-    // Erwartung 0.1; großzügige Toleranz
+    // expectation 0.1; generous tolerance
     CHECK_NEAR(observed_p, 0.1, 0.02);
     REPORT();
 }
 ```
 
-- [ ] **Step 2: Test schlägt fehl (kein encoder.cuh)**
+- [ ] **Step 2: Test fails (no encoder.cuh)**
 
 Run: `docker compose run --rm build bash -c "cmake --build build --target test_encoder"`
-Expected: Compile-Fehler.
+Expected: compile error.
 
-- [ ] **Step 3: encoder.cuh + encoder.cu schreiben**
+- [ ] **Step 3: Write encoder.cuh + encoder.cu**
 
 `src/encoder.cuh`:
 
 ```cpp
 #pragma once
 
-// Poisson-Rate-Encoding: erzeugt für jedes Neuron mit Wahrscheinlichkeit
-// rate_hz * dt_ms / 1000 einen Spike. `seed` fix pro Lauf, `step` = Zeitschritt.
+// Poisson rate encoding: for each neuron, emits a spike with probability
+// rate_hz * dt_ms / 1000. `seed` fixed per run, `step` = time step.
 void poisson_encode(const float* rates_hz, unsigned char* spikes, int n,
                     float dt_ms, unsigned long long seed, unsigned long long step);
 ```
@@ -624,7 +624,7 @@ void poisson_encode(const float* rates_hz, unsigned char* spikes, int n,
 }
 ```
 
-- [ ] **Step 4: Test grün**
+- [ ] **Step 4: Test green**
 
 Run: `docker compose run --rm build bash -c "cmake --build build --target test_encoder && ./build/test_encoder"`
 Expected: `OK`
@@ -638,13 +638,13 @@ git commit -m "feat: poisson rate encoder (curand)"
 
 ---
 
-### Task 1.5: Synaptischer Strom (dense matvec über binäre Spikes)
+### Task 1.5: Synaptic current (dense matvec over binary spikes)
 
 **Files:**
 - Create: `src/synapse.cuh`, `src/synapse.cu`
 - Test: `tests/test_synapse.cu`
 
-- [ ] **Step 1: Failing test schreiben**
+- [ ] **Step 1: Write a failing test**
 
 `tests/test_synapse.cu`:
 
@@ -660,7 +660,7 @@ int main() {
     const int n_post = 2, n_pre = 3;
     std::vector<float> W = { 0.5f, 1.0f, 0.0f,    // post0
                              0.0f, 0.0f, 2.0f };  // post1
-    std::vector<unsigned char> pre = {1, 0, 1};   // pre0, pre2 feuern
+    std::vector<unsigned char> pre = {1, 0, 1};   // pre0, pre2 fire
     std::vector<float> I(n_post, -1.0f);
 
     float *dW, *dI; unsigned char *dpre;
@@ -680,12 +680,12 @@ int main() {
 }
 ```
 
-- [ ] **Step 2: Test schlägt fehl**
+- [ ] **Step 2: Test fails**
 
 Run: `docker compose run --rm build bash -c "cmake --build build --target test_synapse"`
-Expected: Compile-Fehler (`synapse.cuh` fehlt).
+Expected: compile error (`synapse.cuh` missing).
 
-- [ ] **Step 3: synapse.cuh + synapse.cu (vorerst nur Strom-Kernel) schreiben**
+- [ ] **Step 3: Write synapse.cuh + synapse.cu (for now only the current kernel)**
 
 `src/synapse.cuh`:
 
@@ -697,21 +697,21 @@ Expected: Compile-Fehler (`synapse.cuh` fehlt).
 void synapse_current(const float* W, const unsigned char* pre_spikes,
                      float* I_post, int n_post, int n_pre);
 
-// Laterale Hemmung: zieht w_inh * (Anzahl anderer feuernder post-Neuronen) von I_post ab.
+// Lateral inhibition: subtracts w_inh * (number of other firing post-neurons) from I_post.
 void lateral_inhibition(float* I_post, const unsigned char* post_spikes,
                         int n_post, float w_inh);
 
-// Trace-Update: trace = trace*decay + spike. decay = exp(-dt/tau).
+// Trace update: trace = trace*decay + spike. decay = exp(-dt/tau).
 void trace_update(float* trace, const unsigned char* spikes, int n, float decay);
 
-// STDP: dw = a_plus*pre_trace (bei post-Spike) - a_minus*post_trace (bei pre-Spike),
-// W geclippt auf [0, w_max].
+// STDP: dw = a_plus*pre_trace (on post-spike) - a_minus*post_trace (on pre-spike),
+// W clipped to [0, w_max].
 void stdp_update(float* W, const unsigned char* pre_spikes,
                  const unsigned char* post_spikes, const float* pre_trace,
                  const float* post_trace, int n_post, int n_pre, StdpParams p);
 ```
 
-`src/synapse.cu` (zunächst nur `synapse_current`, Rest folgt in Phase 2 — Stubs hier eintragen, damit Library linkt):
+`src/synapse.cu` (initially only `synapse_current`; the rest follows in Phase 2 — enter stubs here so the library links):
 
 ```cpp
 #include "synapse.cuh"
@@ -734,14 +734,14 @@ void synapse_current(const float* W, const unsigned char* pre_spikes,
     CUDA_CHECK(cudaGetLastError());
 }
 
-// --- Phase-2-Stubs (echte Implementierung in Task 2.x) ---
+// --- Phase 2 stubs (real implementation in Task 2.x) ---
 void lateral_inhibition(float*, const unsigned char*, int, float) {}
 void trace_update(float*, const unsigned char*, int, float) {}
 void stdp_update(float*, const unsigned char*, const unsigned char*,
                  const float*, const float*, int, int, StdpParams) {}
 ```
 
-- [ ] **Step 4: Test grün**
+- [ ] **Step 4: Test green**
 
 Run: `docker compose run --rm build bash -c "cmake --build build --target test_synapse && ./build/test_synapse"`
 Expected: `OK`
@@ -755,12 +755,12 @@ git commit -m "feat: synaptic current matvec (+ phase-2 stubs)"
 
 ---
 
-### Task 1.6: IO — Binär-Dump
+### Task 1.6: IO — binary dump
 
 **Files:**
 - Create: `src/io.h`, `src/io.cpp`
 
-- [ ] **Step 1: io.h schreiben**
+- [ ] **Step 1: Write io.h**
 
 ```cpp
 #pragma once
@@ -768,15 +768,15 @@ git commit -m "feat: synaptic current matvec (+ phase-2 stubs)"
 #include <vector>
 #include <cstdint>
 
-// Hängt einen Spike-Frame (n unsigned char) an eine Datei an.
+// Appends a spike frame (n unsigned char) to a file.
 void append_spikes(const std::string& path, const std::vector<unsigned char>& spikes);
 
-// Schreibt eine Gewichtsmatrix als float32 [n_post*n_pre] + 2 int32-Header (n_post,n_pre).
+// Writes a weight matrix as float32 [n_post*n_pre] + 2 int32 header values (n_post,n_pre).
 void write_weights(const std::string& path, const std::vector<float>& W,
                    int n_post, int n_pre);
 ```
 
-- [ ] **Step 2: io.cpp schreiben**
+- [ ] **Step 2: Write io.cpp**
 
 ```cpp
 #include "io.h"
@@ -796,10 +796,10 @@ void write_weights(const std::string& path, const std::vector<float>& W,
 }
 ```
 
-- [ ] **Step 3: Build prüfen (Library)**
+- [ ] **Step 3: Check the build (library)**
 
 Run: `docker compose run --rm build bash -c "cmake --build build --target cllm_core"`
-Expected: Baut fehlerfrei.
+Expected: builds without errors.
 
 - [ ] **Step 4: Commit**
 
@@ -810,13 +810,13 @@ git commit -m "feat: binary spike/weight dump io"
 
 ---
 
-### Task 1.7: Network — Device-Arrays & ein Zeitschritt
+### Task 1.7: Network — device arrays & one time step
 
 **Files:**
 - Create: `src/network.cuh`, `src/network.cu`
 - Test: `tests/test_network.cu`
 
-- [ ] **Step 1: Failing test schreiben (Spike propagiert pre→post)**
+- [ ] **Step 1: Write a failing test (spike propagates pre→post)**
 
 `tests/test_network.cu`:
 
@@ -827,9 +827,9 @@ git commit -m "feat: binary spike/weight dump io"
 #include <vector>
 
 int main() {
-    // 2 pre, 1 post. Starkes Gewicht -> ein pre-Spike treibt post über Schwelle.
+    // 2 pre, 1 post. Strong weight -> a single pre-spike drives post over threshold.
     NetParams np; np.n_pre = 2; np.n_post = 1;
-    np.lif.v_thresh = 0.05f;   // niedrige Schwelle, damit ein Schritt reicht
+    np.lif.v_thresh = 0.05f;   // low threshold so that one step suffices
     Network net(np);
     std::vector<float> W = { 2.0f, 2.0f };
     net.set_weights(W);
@@ -838,27 +838,27 @@ int main() {
     net.step_with_pre_spikes(pre, /*learn=*/false);
 
     auto post = net.post_spikes();
-    // I_post = 2.0; v += (1/20)*(-0+2.0)=0.1 >= 0.05 -> Spike
+    // I_post = 2.0; v += (1/20)*(-0+2.0)=0.1 >= 0.05 -> spike
     CHECK(post.size() == 1);
     CHECK(post[0] == 1);
     REPORT();
 }
 ```
 
-- [ ] **Step 2: Test schlägt fehl (kein network.cuh)**
+- [ ] **Step 2: Test fails (no network.cuh)**
 
 Run: `docker compose run --rm build bash -c "cmake --build build --target test_network"`
-Expected: Compile-Fehler.
+Expected: compile error.
 
-- [ ] **Step 3: network.cuh schreiben**
+- [ ] **Step 3: Write network.cuh**
 
 ```cpp
 #pragma once
 #include "config.cuh"
 #include <vector>
 
-// Besitzt alle Device-Arrays eines zweischichtigen Netzes (pre -> post)
-// und treibt den Zeitschritt-Loop. Lernen (STDP) ist ab Phase 2 aktiv.
+// Owns all device arrays of a two-layer network (pre -> post)
+// and drives the time-step loop. Learning (STDP) is active starting in Phase 2.
 class Network {
 public:
     explicit Network(NetParams params);
@@ -866,16 +866,16 @@ public:
     Network(const Network&) = delete;
     Network& operator=(const Network&) = delete;
 
-    void set_weights(const std::vector<float>& W);     // Größe n_post*n_pre
+    void set_weights(const std::vector<float>& W);     // size n_post*n_pre
     std::vector<float> get_weights() const;
 
-    // Treibt einen Zeitschritt mit extern gegebenen pre-Spikes.
+    // Drives one time step with externally given pre-spikes.
     void step_with_pre_spikes(const std::vector<unsigned char>& pre, bool learn);
 
-    // Treibt einen Zeitschritt, wobei pre-Spikes intern via Poisson aus `rates_hz` erzeugt werden.
+    // Drives one time step, with pre-spikes generated internally via Poisson from `rates_hz`.
     void step_with_rates(const std::vector<float>& rates_hz, bool learn);
 
-    std::vector<unsigned char> post_spikes() const;     // letzter Schritt
+    std::vector<unsigned char> post_spikes() const;     // last step
 
 private:
     void run_step(bool learn);
@@ -897,7 +897,7 @@ private:
 };
 ```
 
-- [ ] **Step 4: network.cu schreiben**
+- [ ] **Step 4: Write network.cu**
 
 ```cpp
 #include "network.cuh"
@@ -949,16 +949,16 @@ std::vector<unsigned char> Network::post_spikes() const {
 }
 
 void Network::run_step(bool learn) {
-    // 1) Strom aus pre-Spikes
+    // 1) current from pre-spikes
     synapse_current(d_W_, d_pre_, d_I_, p_.n_post, p_.n_pre);
-    // 2) laterale Hemmung anhand vorheriger post-Spikes (Phase 2 aktiv via w_inh)
+    // 2) lateral inhibition based on previous post-spikes (active in Phase 2 via w_inh)
     lateral_inhibition(d_I_, d_post_, p_.n_post, p_.w_inh);
-    // 3) Neuronen-Update -> neue post-Spikes
+    // 3) neuron update -> new post-spikes
     lif_update(d_v_, d_theta_, d_I_, d_post_, p_.n_post, p_.lif);
-    // 4) Traces aktualisieren
+    // 4) update traces
     trace_update(d_pre_trace_, d_pre_, p_.n_pre, expf(-p_.lif.dt / p_.stdp.tau_pre));
     trace_update(d_post_trace_, d_post_, p_.n_post, expf(-p_.lif.dt / p_.stdp.tau_post));
-    // 5) STDP (nur wenn learn)
+    // 5) STDP (only if learn)
     if (learn) {
         stdp_update(d_W_, d_pre_, d_post_, d_pre_trace_, d_post_trace_,
                     p_.n_post, p_.n_pre, p_.stdp);
@@ -980,7 +980,7 @@ void Network::step_with_rates(const std::vector<float>& rates_hz, bool learn) {
 }
 ```
 
-- [ ] **Step 5: Test grün**
+- [ ] **Step 5: Test green**
 
 Run: `docker compose run --rm build bash -c "cmake --build build --target test_network && ./build/test_network"`
 Expected: `OK`
@@ -994,14 +994,14 @@ git commit -m "feat: network device-state + single timestep loop"
 
 ---
 
-### Task 1.8: Phase-1-Experiment im Treiber + Spike-Raster
+### Task 1.8: Phase 1 experiment in the driver + spike raster
 
 **Files:**
 - Modify: `src/main.cu`
-- Create: `src/mnist.h`, `src/mnist.cpp` (Stub, echte Implementierung in Phase 3)
+- Create: `src/mnist.h`, `src/mnist.cpp` (stub, real implementation in Phase 3)
 - Create: `viz/requirements.txt`, `viz/plot_raster.py`
 
-- [ ] **Step 1: mnist.h/.cpp als Stub anlegen (damit Library linkt)**
+- [ ] **Step 1: Create mnist.h/.cpp as a stub (so the library links)**
 
 `src/mnist.h`:
 
@@ -1024,11 +1024,11 @@ MnistData load_mnist(const std::string& image_path, const std::string& label_pat
 
 ```cpp
 #include "mnist.h"
-// Echte Implementierung in Task 3.1.
+// Real implementation in Task 3.1.
 MnistData load_mnist(const std::string&, const std::string&) { return {}; }
 ```
 
-- [ ] **Step 2: main.cu — Phase-1-Experiment schreiben**
+- [ ] **Step 2: main.cu — write the Phase 1 experiment**
 
 ```cpp
 #include "network.cuh"
@@ -1043,12 +1043,12 @@ static int run_phase1() {
     np.lif.v_thresh = 1.0f;
     Network net(np);
 
-    // zufällige, schwache statische Gewichte
+    // random, weak static weights
     std::vector<float> W((size_t)np.n_post * np.n_pre);
-    for (size_t k = 0; k < W.size(); ++k) W[k] = 0.3f;  // konstant, kein Lernen
+    for (size_t k = 0; k < W.size(); ++k) W[k] = 0.3f;  // constant, no learning
     net.set_weights(W);
 
-    // konstante Eingaberaten: erste Hälfte aktiv, zweite still
+    // constant input rates: first half active, second half silent
     std::vector<float> rates(np.n_pre, 0.0f);
     for (int i = 0; i < np.n_pre / 2; ++i) rates[i] = 60.0f;  // Hz
 
@@ -1075,7 +1075,7 @@ int main(int argc, char** argv) {
 }
 ```
 
-- [ ] **Step 3: viz/requirements.txt + plot_raster.py schreiben**
+- [ ] **Step 3: Write viz/requirements.txt + plot_raster.py**
 
 `viz/requirements.txt`:
 
@@ -1107,13 +1107,13 @@ import os
 os.makedirs(os.path.dirname(out), exist_ok=True)
 plt.figure(figsize=(10, 4))
 plt.scatter(ts, ns, s=4, marker="|")
-plt.xlabel("Zeitschritt"); plt.ylabel("post-Neuron")
-plt.title(f"Spike-Raster ({steps} Schritte, {n_post} Neuronen)")
+plt.xlabel("time step"); plt.ylabel("post-neuron")
+plt.title(f"Spike raster ({steps} steps, {n_post} neurons)")
 plt.tight_layout(); plt.savefig(out, dpi=120)
 print(f"wrote {out} ({ts.size} spikes)")
 ```
 
-- [ ] **Step 4: Phase 1 bauen & laufen lassen**
+- [ ] **Step 4: Build & run Phase 1**
 
 Run:
 ```bash
@@ -1121,13 +1121,13 @@ docker compose run --rm build bash -c "cmake --build build -j && ./build/cllm --
 ```
 Expected: `phase1 done: 500 steps, 20 post-neurons -> spikes_phase1.bin`
 
-- [ ] **Step 5: Raster visualisieren & prüfen**
+- [ ] **Step 5: Visualize & inspect the raster**
 
 Run:
 ```bash
 docker compose run --rm viz python viz/plot_raster.py spikes_phase1.bin 20 viz/out/raster.png
 ```
-Expected: `viz/out/raster.png` entsteht und zeigt Spikes (nicht leer, nicht komplett gesättigt). **Manuell ansehen** — das ist das Phase-1-Erfolgskriterium.
+Expected: `viz/out/raster.png` is produced and shows spikes (not empty, not fully saturated). **Inspect manually** — this is the Phase 1 success criterion.
 
 - [ ] **Step 6: Commit**
 
@@ -1138,21 +1138,21 @@ git commit -m "feat: phase 1 experiment driver + spike raster viz"
 
 ---
 
-# PHASE 2 — Plastizität (STDP + laterale Hemmung + Homöostase)
+# PHASE 2 — Plasticity (STDP + lateral inhibition + homeostasis)
 
-### Task 2.1: Trace-Update implementieren
+### Task 2.1: Implement the trace update
 
 **Files:**
 - Modify: `src/synapse.cu`
 - Modify: `tests/test_synapse.cu`
 
-- [ ] **Step 1: Failing test ergänzen**
+- [ ] **Step 1: Add a failing test**
 
-Füge in `tests/test_synapse.cu` VOR `REPORT();` ein:
+Insert into `tests/test_synapse.cu` BEFORE `REPORT();`:
 
 ```cpp
     {
-        // trace = trace*decay + spike. Start 0, Spike, dann zwei Schritte ohne Spike.
+        // trace = trace*decay + spike. Start 0, spike, then two steps without a spike.
         const int n = 1; const float decay = 0.5f;
         float tr = 0.0f; unsigned char s = 1;
         float* dtr; unsigned char* ds;
@@ -1169,14 +1169,14 @@ Füge in `tests/test_synapse.cu` VOR `REPORT();` ein:
     }
 ```
 
-- [ ] **Step 2: Test schlägt fehl (Stub gibt 0 zurück)**
+- [ ] **Step 2: Test fails (stub returns 0)**
 
 Run: `docker compose run --rm build bash -c "cmake --build build --target test_synapse && ./build/test_synapse"`
-Expected: FAIL bei `CHECK_NEAR(tr, 1.0 ...)`.
+Expected: FAIL at `CHECK_NEAR(tr, 1.0 ...)`.
 
-- [ ] **Step 3: trace_update-Stub durch echte Implementierung ersetzen**
+- [ ] **Step 3: Replace the trace_update stub with the real implementation**
 
-In `src/synapse.cu` den Stub `void trace_update(...) {}` ersetzen durch:
+In `src/synapse.cu`, replace the stub `void trace_update(...) {}` with:
 
 ```cpp
 __global__ void trace_kernel(float* trace, const unsigned char* spikes,
@@ -1192,7 +1192,7 @@ void trace_update(float* trace, const unsigned char* spikes, int n, float decay)
 }
 ```
 
-- [ ] **Step 4: Test grün**
+- [ ] **Step 4: Test green**
 
 Run: `docker compose run --rm build bash -c "cmake --build build --target test_synapse && ./build/test_synapse"`
 Expected: `OK`
@@ -1206,22 +1206,22 @@ git commit -m "feat: synaptic trace update kernel"
 
 ---
 
-### Task 2.2: STDP-Gewichtsupdate implementieren
+### Task 2.2: Implement the STDP weight update
 
 **Files:**
 - Modify: `src/synapse.cu`
 - Modify: `tests/test_synapse.cu`
 
-- [ ] **Step 1: Failing test ergänzen (Potenzierung & Depression + Clipping)**
+- [ ] **Step 1: Add a failing test (potentiation & depression + clipping)**
 
-Füge in `tests/test_synapse.cu` VOR `REPORT();` ein:
+Insert into `tests/test_synapse.cu` BEFORE `REPORT();`:
 
 ```cpp
     {
         // 1 post, 1 pre. a_plus=0.1, a_minus=0.2, w_max=1.
         StdpParams sp; sp.a_plus = 0.1f; sp.a_minus = 0.2f; sp.w_max = 1.0f;
         float W = 0.5f, pre_tr = 0.8f, post_tr = 0.3f;
-        unsigned char pre = 0, post = 1;   // nur post feuert -> Potenzierung
+        unsigned char pre = 0, post = 1;   // only post fires -> potentiation
         float *dW,*dpt,*dqt; unsigned char *dpre,*dpost;
         CUDA_CHECK(cudaMalloc(&dW,4)); CUDA_CHECK(cudaMalloc(&dpt,4));
         CUDA_CHECK(cudaMalloc(&dqt,4)); CUDA_CHECK(cudaMalloc(&dpre,1));
@@ -1237,7 +1237,7 @@ Füge in `tests/test_synapse.cu` VOR `REPORT();` ein:
         // dw = a_plus*pre_trace = 0.1*0.8 = 0.08 -> 0.58
         CHECK_NEAR(W, 0.58, 1e-5);
 
-        // jetzt nur pre feuert -> Depression
+        // now only pre fires -> depression
         pre = 1; post = 0; W = 0.58f;
         CUDA_CHECK(cudaMemcpy(dpre,&pre,1,cudaMemcpyHostToDevice));
         CUDA_CHECK(cudaMemcpy(dpost,&post,1,cudaMemcpyHostToDevice));
@@ -1250,14 +1250,14 @@ Füge in `tests/test_synapse.cu` VOR `REPORT();` ein:
     }
 ```
 
-- [ ] **Step 2: Test schlägt fehl (Stub no-op)**
+- [ ] **Step 2: Test fails (stub no-op)**
 
 Run: `docker compose run --rm build bash -c "cmake --build build --target test_synapse && ./build/test_synapse"`
-Expected: FAIL bei `CHECK_NEAR(W, 0.58 ...)`.
+Expected: FAIL at `CHECK_NEAR(W, 0.58 ...)`.
 
-- [ ] **Step 3: stdp_update-Stub ersetzen**
+- [ ] **Step 3: Replace the stdp_update stub**
 
-In `src/synapse.cu` den Stub `void stdp_update(...) {}` ersetzen durch:
+In `src/synapse.cu`, replace the stub `void stdp_update(...) {}` with:
 
 ```cpp
 __global__ void stdp_kernel(float* W, const unsigned char* pre,
@@ -1269,8 +1269,8 @@ __global__ void stdp_kernel(float* W, const unsigned char* pre,
     int j = idx / n_pre;   // post
     int i = idx % n_pre;   // pre
     float dw = 0.0f;
-    if (post[j]) dw += p.a_plus  * pre_tr[i];   // Potenzierung
-    if (pre[i])  dw -= p.a_minus * post_tr[j];  // Depression
+    if (post[j]) dw += p.a_plus  * pre_tr[i];   // potentiation
+    if (pre[i])  dw -= p.a_minus * post_tr[j];  // depression
     float w = W[idx] + dw;
     w = fminf(fmaxf(w, 0.0f), p.w_max);
     W[idx] = w;
@@ -1286,7 +1286,7 @@ void stdp_update(float* W, const unsigned char* pre_spikes,
 }
 ```
 
-- [ ] **Step 4: Test grün**
+- [ ] **Step 4: Test green**
 
 Run: `docker compose run --rm build bash -c "cmake --build build --target test_synapse && ./build/test_synapse"`
 Expected: `OK`
@@ -1300,19 +1300,19 @@ git commit -m "feat: trace-based STDP weight update kernel"
 
 ---
 
-### Task 2.3: Laterale Hemmung implementieren
+### Task 2.3: Implement lateral inhibition
 
 **Files:**
 - Modify: `src/synapse.cu`
 - Modify: `tests/test_synapse.cu`
 
-- [ ] **Step 1: Failing test ergänzen**
+- [ ] **Step 1: Add a failing test**
 
-Füge in `tests/test_synapse.cu` VOR `REPORT();` ein:
+Insert into `tests/test_synapse.cu` BEFORE `REPORT();`:
 
 ```cpp
     {
-        // 3 post-Neuronen, post0 & post2 haben gefeuert. w_inh=0.5.
+        // 3 post-neurons, post0 & post2 have fired. w_inh=0.5.
         const int n = 3;
         std::vector<float> I = {1.0f, 1.0f, 1.0f};
         std::vector<unsigned char> sp = {1, 0, 1};
@@ -1330,14 +1330,14 @@ Füge in `tests/test_synapse.cu` VOR `REPORT();` ein:
     }
 ```
 
-- [ ] **Step 2: Test schlägt fehl (Stub no-op)**
+- [ ] **Step 2: Test fails (stub no-op)**
 
 Run: `docker compose run --rm build bash -c "cmake --build build --target test_synapse && ./build/test_synapse"`
 Expected: FAIL.
 
-- [ ] **Step 3: lateral_inhibition-Stub ersetzen**
+- [ ] **Step 3: Replace the lateral_inhibition stub**
 
-In `src/synapse.cu` den Stub ersetzen durch:
+In `src/synapse.cu`, replace the stub with:
 
 ```cpp
 __global__ void inhibition_kernel(float* I_post, const unsigned char* post,
@@ -1358,9 +1358,9 @@ void lateral_inhibition(float* I_post, const unsigned char* post_spikes,
 }
 ```
 
-> Hinweis: O(n_post²) pro Neuron ist für die Phase-3-Netzgröße (~100 post) unkritisch. Optimierung (eine Reduktion vorab) bei größeren Netzen.
+> Note: O(n_post²) per neuron is uncritical at the Phase 3 network size (~100 post). Optimization (a prior reduction) for larger networks.
 
-- [ ] **Step 4: Test grün**
+- [ ] **Step 4: Test green**
 
 Run: `docker compose run --rm build bash -c "cmake --build build --target test_synapse && ./build/test_synapse"`
 Expected: `OK`
@@ -1374,19 +1374,19 @@ git commit -m "feat: lateral inhibition (winner-take-all) kernel"
 
 ---
 
-### Task 2.4: Homöostase-Verhalten testen
+### Task 2.4: Test homeostasis behavior
 
 **Files:**
 - Modify: `tests/test_neuron.cu`
 
-- [ ] **Step 1: Failing test ergänzen (theta wächst bei Spike, hebt Schwelle)**
+- [ ] **Step 1: Add a failing test (theta grows on a spike, raises the threshold)**
 
-Füge in `tests/test_neuron.cu` VOR `REPORT();` ein:
+Insert into `tests/test_neuron.cu` BEFORE `REPORT();`:
 
 ```cpp
     {
-        // theta_plus>0: nach einem Spike steigt theta, Schwelle effektiv höher.
-        LifParams p3; p3.theta_plus = 0.1f; p3.tau_theta = 1e9f; // quasi kein Abkling
+        // theta_plus>0: after a spike, theta rises, threshold effectively higher.
+        LifParams p3; p3.theta_plus = 0.1f; p3.tau_theta = 1e9f; // virtually no decay
         float v = 2.0f, th = 0.0f, I = 0.0f; unsigned char s = 0;
         float *dv,*dth,*dI; unsigned char *ds;
         CUDA_CHECK(cudaMalloc(&dv,4)); CUDA_CHECK(cudaMalloc(&dth,4));
@@ -1397,12 +1397,12 @@ Füge in `tests/test_neuron.cu` VOR `REPORT();` ein:
         lif_update(dv,dth,dI,ds,1,p3); CUDA_CHECK(cudaDeviceSynchronize());
         CUDA_CHECK(cudaMemcpy(&s,ds,1,cudaMemcpyDeviceToHost));
         CUDA_CHECK(cudaMemcpy(&th,dth,4,cudaMemcpyDeviceToHost));
-        CHECK(s == 1);             // v=2 > thresh -> Spike
-        CHECK(th > 0.099f);        // theta um ~theta_plus gestiegen
+        CHECK(s == 1);             // v=2 > thresh -> spike
+        CHECK(th > 0.099f);        // theta increased by ~theta_plus
     }
 ```
 
-- [ ] **Step 2: Test laufen lassen (Kernel kann das bereits)**
+- [ ] **Step 2: Run the test (the kernel already handles this)**
 
 Run: `docker compose run --rm build bash -c "cmake --build build --target test_neuron && ./build/test_neuron"`
 Expected: `OK`
@@ -1416,21 +1416,21 @@ git commit -m "test: homeostatic threshold adaptation"
 
 ---
 
-### Task 2.5: STDP-Integrationstest auf Netzebene
+### Task 2.5: STDP integration test at the network level
 
 **Files:**
 - Modify: `tests/test_network.cu`
 
-- [ ] **Step 1: Failing/Integrationstest ergänzen (korrelierte Eingabe verstärkt Gewichte)**
+- [ ] **Step 1: Add a failing/integration test (correlated input strengthens weights)**
 
-Füge in `tests/test_network.cu` VOR `REPORT();` ein:
+Insert into `tests/test_network.cu` BEFORE `REPORT();`:
 
 ```cpp
     {
-        // 4 pre, 1 post, Lernen an. pre0..1 feuern immer mit post korreliert,
-        // pre2..3 nie. Erwartung: W[0],W[1] wachsen, W[2],W[3] nicht.
+        // 4 pre, 1 post, learning on. pre0..1 always fire correlated with post,
+        // pre2..3 never. Expectation: W[0],W[1] grow, W[2],W[3] do not.
         NetParams np; np.n_pre = 4; np.n_post = 1;
-        np.lif.v_thresh = 0.05f;            // feuert leicht
+        np.lif.v_thresh = 0.05f;            // fires easily
         np.stdp.a_plus = 0.02f; np.stdp.a_minus = 0.01f; np.stdp.w_max = 1.0f;
         np.stdp.tau_pre = 20.0f; np.stdp.tau_post = 20.0f;
         Network net2(np);
@@ -1439,17 +1439,17 @@ Füge in `tests/test_network.cu` VOR `REPORT();` ein:
         std::vector<unsigned char> pre = {1, 1, 0, 0};
         for (int t = 0; t < 200; ++t) net2.step_with_pre_spikes(pre, /*learn=*/true);
         auto W = net2.get_weights();
-        CHECK(W[0] > W0[0]);    // verstärkt (kausal korreliert)
+        CHECK(W[0] > W0[0]);    // strengthened (causally correlated)
         CHECK(W[1] > W0[1]);
-        CHECK_NEAR(W[2], 0.3, 1e-6);   // nie aktiv -> unverändert
+        CHECK_NEAR(W[2], 0.3, 1e-6);   // never active -> unchanged
         CHECK_NEAR(W[3], 0.3, 1e-6);
     }
 ```
 
-- [ ] **Step 2: Test laufen lassen**
+- [ ] **Step 2: Run the test**
 
 Run: `docker compose run --rm build bash -c "cmake --build build --target test_network && ./build/test_network"`
-Expected: `OK`. Falls `W[0]/W[1]` nicht wachsen: prüfe, dass post tatsächlich feuert (ggf. `v_thresh` senken) — das ist erwartetes Hyperparameter-Tuning, kein Logikfehler.
+Expected: `OK`. If `W[0]/W[1]` do not grow: check that post actually fires (lower `v_thresh` if needed) — that is expected hyperparameter tuning, not a logic error.
 
 - [ ] **Step 3: Commit**
 
@@ -1460,17 +1460,17 @@ git commit -m "test: network-level STDP potentiation of correlated inputs"
 
 ---
 
-# PHASE 3 — Unüberwachtes MNIST-Lernen
+# PHASE 3 — Unsupervised MNIST learning
 
-### Task 3.1: MNIST-Loader (IDX-Format)
+### Task 3.1: MNIST loader (IDX format)
 
 **Files:**
 - Modify: `src/mnist.cpp`
-- Test: `tests/test_network.cu` (kleiner Loader-Smoke nur, falls Daten da) — **oder** separater manueller Check
+- Test: `tests/test_network.cu` (small loader smoke test only, if data is present) — **or** a separate manual check
 
-> MNIST-Dateien (`train-images-idx3-ubyte`, `train-labels-idx1-ubyte`) müssen vorab nach `data/` geladen werden (z.B. von `https://ossci-datasets.s3.amazonaws.com/mnist/`). Das ist ein Daten-Setup-Schritt, kein Code.
+> MNIST files (`train-images-idx3-ubyte`, `train-labels-idx1-ubyte`) must be downloaded to `data/` beforehand (e.g. from `https://ossci-datasets.s3.amazonaws.com/mnist/`). That is a data setup step, not code.
 
-- [ ] **Step 1: Echten IDX-Loader in src/mnist.cpp schreiben**
+- [ ] **Step 1: Write the real IDX loader in src/mnist.cpp**
 
 ```cpp
 #include "mnist.h"
@@ -1488,16 +1488,16 @@ MnistData load_mnist(const std::string& image_path, const std::string& label_pat
     MnistData d;
     std::ifstream img(image_path, std::ios::binary);
     std::ifstream lbl(label_path, std::ios::binary);
-    if (!img || !lbl) throw std::runtime_error("MNIST-Dateien nicht gefunden: " + image_path);
+    if (!img || !lbl) throw std::runtime_error("MNIST files not found: " + image_path);
 
-    if (read_be_u32(img) != 2051u) throw std::runtime_error("falscher Image-Magic");
+    if (read_be_u32(img) != 2051u) throw std::runtime_error("wrong image magic");
     d.n    = (int)read_be_u32(img);
     d.rows = (int)read_be_u32(img);
     d.cols = (int)read_be_u32(img);
 
-    if (read_be_u32(lbl) != 2049u) throw std::runtime_error("falscher Label-Magic");
+    if (read_be_u32(lbl) != 2049u) throw std::runtime_error("wrong label magic");
     int nl = (int)read_be_u32(lbl);
-    if (nl != d.n) throw std::runtime_error("Bild/Label-Anzahl ungleich");
+    if (nl != d.n) throw std::runtime_error("image/label count mismatch");
 
     d.images.resize((size_t)d.n * d.rows * d.cols);
     img.read(reinterpret_cast<char*>(d.images.data()), d.images.size());
@@ -1507,13 +1507,13 @@ MnistData load_mnist(const std::string& image_path, const std::string& label_pat
 }
 ```
 
-- [ ] **Step 2: Loader-Smoke-Test (manuell, da datenabhängig)**
+- [ ] **Step 2: Loader smoke test (manual, since it depends on data)**
 
 Run:
 ```bash
 docker compose run --rm build bash -c "cmake --build build -j && ./build/cllm --phase 3-check"
 ```
-(Den `3-check`-Zweig fügt Task 3.2 hinzu; bis dahin überspringen oder erst nach 3.2 ausführen.)
+(The `3-check` branch is added by Task 3.2; until then skip it or run it only after 3.2.)
 
 - [ ] **Step 3: Commit**
 
@@ -1524,20 +1524,20 @@ git commit -m "feat: MNIST IDX loader"
 
 ---
 
-### Task 3.2: MNIST→Raten-Encoding & Trainingsschleife im Treiber
+### Task 3.2: MNIST→rate encoding & training loop in the driver
 
 **Files:**
 - Modify: `src/main.cu`
 
-- [ ] **Step 1: Phase-3-Trainingsschleife schreiben**
+- [ ] **Step 1: Write the Phase 3 training loop**
 
-Ergänze in `src/main.cu` (neue Funktion + `switch`-Zweige):
+Add to `src/main.cu` (new function + `switch` branches):
 
 ```cpp
 #include "mnist.h"
 #include <algorithm>
 
-// Wandelt ein 28x28-Bild (uint8 0..255) in Eingaberaten (Hz) um.
+// Converts a 28x28 image (uint8 0..255) into input rates (Hz).
 static std::vector<float> image_to_rates(const MnistData& d, int idx, float max_hz) {
     const int px = d.rows * d.cols;
     std::vector<float> rates(px);
@@ -1555,19 +1555,19 @@ static int run_phase3() {
     np.n_pre = px; np.n_post = 100;
     np.w_inh = 0.6f;
     np.lif.v_thresh = 1.0f;
-    np.lif.theta_plus = 0.05f;  np.lif.tau_theta = 1.0e6f;   // Homöostase
+    np.lif.theta_plus = 0.05f;  np.lif.tau_theta = 1.0e6f;   // homeostasis
     np.stdp.a_plus = 0.004f; np.stdp.a_minus = 0.003f; np.stdp.w_max = 1.0f;
     Network net(np);
 
-    // Gewichte zufällig klein initialisieren (deterministisch genug: feste Formel)
+    // initialize weights small and random (deterministic enough: fixed formula)
     std::vector<float> W((size_t)np.n_post * np.n_pre);
     for (size_t k = 0; k < W.size(); ++k)
         W[k] = 0.1f + 0.2f * float((k * 1103515245u + 12345u) & 0xFFFF) / 65535.0f;
     net.set_weights(W);
 
-    const int present_steps = 100;   // Schritte je Bild
-    const int rest_steps    = 20;    // Ruhepause (alle Raten 0) zwischen Bildern
-    const int n_train       = 5000;  // Teilmenge; hochskalieren nach Bedarf
+    const int present_steps = 100;   // steps per image
+    const int rest_steps    = 20;    // rest pause (all rates 0) between images
+    const int n_train       = 5000;  // subset; scale up as needed
     const float max_hz      = 80.0f;
     std::vector<float> zero(px, 0.0f);
 
@@ -1585,19 +1585,19 @@ static int run_phase3() {
 static int run_phase3_check() {
     MnistData mn = load_mnist("data/train-images-idx3-ubyte",
                               "data/train-labels-idx1-ubyte");
-    std::printf("MNIST geladen: n=%d, %dx%d, label[0]=%d\n",
+    std::printf("MNIST loaded: n=%d, %dx%d, label[0]=%d\n",
                 mn.n, mn.rows, mn.cols, (int)mn.labels[0]);
     return 0;
 }
 ```
 
-Ergänze im `switch(phase)`:
+Add to `switch(phase)`:
 
 ```cpp
         case 3: return run_phase3();
 ```
 
-Und im CLI-Parsing einen String-Zweig für `3-check` (oder nutze `--check`): ergänze vor dem `switch` eine Sonderbehandlung:
+And in the CLI parsing, a string branch for `3-check` (or use `--check`): add special handling before the `switch`:
 
 ```cpp
     for (int a = 1; a < argc; ++a)
@@ -1605,21 +1605,21 @@ Und im CLI-Parsing einen String-Zweig für `3-check` (oder nutze `--check`): erg
             std::strcmp(argv[a + 1], "3-check") == 0) return run_phase3_check();
 ```
 
-- [ ] **Step 2: Loader-Check ausführen**
+- [ ] **Step 2: Run the loader check**
 
 Run:
 ```bash
 docker compose run --rm build bash -c "cmake --build build -j && ./build/cllm --phase 3-check"
 ```
-Expected: `MNIST geladen: n=60000, 28x28, label[0]=5`
+Expected: `MNIST loaded: n=60000, 28x28, label[0]=5`
 
-- [ ] **Step 3: Kurzes Training (Sanity, kleine n_train)**
+- [ ] **Step 3: Short training run (sanity, small n_train)**
 
-Vorübergehend `n_train = 200` setzen, bauen, laufen lassen:
+Temporarily set `n_train = 200`, build, and run:
 ```bash
 docker compose run --rm build bash -c "cmake --build build -j && ./build/cllm --phase 3"
 ```
-Expected: `phase3 training done -> weights_phase3.bin` (Datei existiert, Größe = 8 + 100*784*4 Bytes). Danach `n_train` wieder auf 5000 setzen.
+Expected: `phase3 training done -> weights_phase3.bin` (file exists, size = 8 + 100*784*4 bytes). Afterwards set `n_train` back to 5000.
 
 - [ ] **Step 4: Commit**
 
@@ -1630,12 +1630,12 @@ git commit -m "feat: phase 3 MNIST rate-encoding + unsupervised training loop"
 
 ---
 
-### Task 3.3: Rezeptive Felder visualisieren
+### Task 3.3: Visualize receptive fields
 
 **Files:**
 - Create: `viz/plot_receptive_fields.py`
 
-- [ ] **Step 1: plot_receptive_fields.py schreiben**
+- [ ] **Step 1: Write plot_receptive_fields.py**
 
 ```python
 import sys, os
@@ -1661,21 +1661,21 @@ for k, ax in enumerate(np.array(axes).ravel()):
     ax.axis("off")
     if k < n_post:
         ax.imshow(W[k].reshape(side, side), cmap="hot")
-fig.suptitle(f"Rezeptive Felder ({n_post} Neuronen)")
+fig.suptitle(f"Receptive fields ({n_post} neurons)")
 plt.tight_layout(); plt.savefig(out, dpi=150)
 print(f"wrote {out}")
 ```
 
-- [ ] **Step 2: Visualisieren (nach echtem Training mit n_train≈5000+)**
+- [ ] **Step 2: Visualize (after real training with n_train≈5000+)**
 
 Run:
 ```bash
 docker compose run --rm build bash -c "./build/cllm --phase 3"
 docker compose run --rm viz python viz/plot_receptive_fields.py weights_phase3.bin viz/out/receptive_fields.png
 ```
-Expected: `viz/out/receptive_fields.png` — **manuell ansehen**: Mindestens ein Teil der Neuronen sollte ziffernartige/strichartige Muster zeigen (nicht reines Rauschen, nicht alle gleich). Das ist das Kern-Erfolgskriterium von Phase 3.
+Expected: `viz/out/receptive_fields.png` — **inspect manually**: at least some of the neurons should show digit-like/stroke-like patterns (not pure noise, not all identical). This is the core success criterion of Phase 3.
 
-> Falls nur Rauschen: Hyperparameter justieren (Reihenfolge: `a_plus/a_minus`-Verhältnis, `v_thresh`, `theta_plus`, `present_steps`, `w_inh`). Das ist erwartete experimentelle Arbeit, kein Defekt.
+> If only noise: adjust hyperparameters (order: `a_plus/a_minus` ratio, `v_thresh`, `theta_plus`, `present_steps`, `w_inh`). That is expected experimental work, not a defect.
 
 - [ ] **Step 3: Commit**
 
@@ -1686,19 +1686,19 @@ git commit -m "feat: receptive field visualization"
 
 ---
 
-### Task 3.4: Klassifikations-Evaluierung (Neuron→Klasse-Zuordnung)
+### Task 3.4: Classification evaluation (neuron→class assignment)
 
 **Files:**
 - Modify: `src/main.cu`
 
-- [ ] **Step 1: Eval-Routine schreiben (Diehl&Cook-Zuordnung)**
+- [ ] **Step 1: Write the eval routine (Diehl&Cook assignment)**
 
-Ergänze in `src/main.cu`:
+Add to `src/main.cu`:
 
 ```cpp
-// Zählt für jedes post-Neuron die Spikes je Klasse über einen Datensatz und
-// ordnet jedem Neuron die Klasse mit den meisten Spikes zu. Danach klassifiziert
-// es Testbilder per Mehrheit der zugeordneten Neuronen.
+// For each post-neuron, counts the spikes per class over a dataset and
+// assigns each neuron the class with the most spikes. It then classifies
+// test images by majority of the assigned neurons.
 static int run_phase3_eval() {
     MnistData mn = load_mnist("data/train-images-idx3-ubyte",
                               "data/train-labels-idx1-ubyte");
@@ -1706,7 +1706,7 @@ static int run_phase3_eval() {
     NetParams np; np.n_pre = px; np.n_post = 100; np.w_inh = 0.6f;
     np.lif.v_thresh = 1.0f; np.lif.theta_plus = 0.05f; np.lif.tau_theta = 1.0e6f;
     Network net(np);
-    // gelernte Gewichte laden
+    // load the learned weights
     {
         std::ifstream f("weights_phase3.bin", std::ios::binary);
         int32_t hdr[2]; f.read(reinterpret_cast<char*>(hdr), sizeof(hdr));
@@ -1718,7 +1718,7 @@ static int run_phase3_eval() {
     const int present_steps = 100; const float max_hz = 80.0f;
     std::vector<float> zero(px, 0.0f);
 
-    // 1) Zuordnung lernen auf assign_n Beispielen (kein STDP -> learn=false)
+    // 1) learn the assignment on assign_n examples (no STDP -> learn=false)
     const int assign_n = 2000;
     std::vector<std::array<long,10>> spk_by_class(np.n_post);
     for (auto& a : spk_by_class) a.fill(0);
@@ -1741,7 +1741,7 @@ static int run_phase3_eval() {
         assign[j] = best;
     }
 
-    // 2) Genauigkeit auf test_n Beispielen (disjunkt)
+    // 2) accuracy on test_n examples (disjoint)
     const int test_n = 1000, off = 50000;
     int correct = 0;
     for (int s = 0; s < test_n; ++s) {
@@ -1764,7 +1764,7 @@ static int run_phase3_eval() {
 }
 ```
 
-Benötigte Includes oben in `main.cu` ergänzen: `#include <array>`, `#include <fstream>`. Und im CLI-Parsing analog zu `3-check` einen `3-eval`-Zweig hinzufügen:
+Add the required includes at the top of `main.cu`: `#include <array>`, `#include <fstream>`. And in the CLI parsing, add a `3-eval` branch analogous to `3-check`:
 
 ```cpp
     for (int a = 1; a < argc; ++a)
@@ -1772,13 +1772,13 @@ Benötigte Includes oben in `main.cu` ergänzen: `#include <array>`, `#include <
             std::strcmp(argv[a + 1], "3-eval") == 0) return run_phase3_eval();
 ```
 
-- [ ] **Step 2: Evaluierung ausführen (nach echtem Training)**
+- [ ] **Step 2: Run the evaluation (after real training)**
 
 Run:
 ```bash
 docker compose run --rm build bash -c "cmake --build build -j && ./build/cllm --phase 3-eval"
 ```
-Expected: `phase3 eval: accuracy = XX.XX% (.../1000)` — **deutlich über 10 % (Zufall)**. Realistische Zielmarke bei 100 Neuronen und ausreichend Training: grob 70–85 %. Bei niedrigeren Werten zuerst `n_train` erhöhen, dann Hyperparameter tunen.
+Expected: `phase3 eval: accuracy = XX.XX% (.../1000)` — **clearly above 10% (chance)**. Realistic target with 100 neurons and sufficient training: roughly 70–85%. For lower values, first increase `n_train`, then tune hyperparameters.
 
 - [ ] **Step 3: Commit**
 
@@ -1789,23 +1789,23 @@ git commit -m "feat: phase 3 classification eval (neuron-to-class assignment)"
 
 ---
 
-### Task 3.5: README mit Ergebnissen & Reproduktionsschritten aktualisieren
+### Task 3.5: Update README with results & reproduction steps
 
 **Files:**
 - Modify: `README.md`
 
-- [ ] **Step 1: README um vollständigen Phase-3-Workflow ergänzen**
+- [ ] **Step 1: Extend the README with the complete Phase 3 workflow**
 
-Ergänze unter "Experiment laufen lassen":
+Add under "Run the experiment":
 
 ```markdown
-## Phase 3: unüberwachtes MNIST-Lernen
-1. MNIST nach `data/` legen (train-images-idx3-ubyte, train-labels-idx1-ubyte).
+## Phase 3: unsupervised MNIST learning
+1. Place MNIST in `data/` (train-images-idx3-ubyte, train-labels-idx1-ubyte).
 2. Training:    docker compose run --rm build ./build/cllm --phase 3
-3. Felder:      docker compose run --rm viz python viz/plot_receptive_fields.py weights_phase3.bin viz/out/receptive_fields.png
-4. Genauigkeit: docker compose run --rm build ./build/cllm --phase 3-eval
+3. Fields:      docker compose run --rm viz python viz/plot_receptive_fields.py weights_phase3.bin viz/out/receptive_fields.png
+4. Accuracy:    docker compose run --rm build ./build/cllm --phase 3-eval
 
-Erwartung: erkennbare ziffernartige Rezeptive Felder + Klassifikationsgenauigkeit deutlich über Zufall.
+Expectation: recognizable digit-like receptive fields + classification accuracy clearly above chance.
 ```
 
 - [ ] **Step 2: Commit**
@@ -1817,10 +1817,10 @@ git commit -m "docs: phase 3 reproduction workflow"
 
 ---
 
-## Self-Review-Ergebnis (vom Plan-Autor)
+## Self-Review result (by the plan author)
 
-- **Spec-Abdeckung:** Phase 0 (Docker/CUDA-Build, GPU-Check) → Task 0.1–0.3. Phase 1 (LIF, Poisson, Strom, Raster) → Task 1.1–1.8. Phase 2 (STDP, laterale Hemmung, Homöostase) → Task 2.1–2.5. Phase 3 (MNIST unüberwacht, Rezeptive Felder, Eval) → Task 3.1–3.5. Modulgrenzen aus Spec §3 eingehalten (neuron/encoder/synapse/network/io/mnist + viz getrennt). Phase 4/5 bewusst außerhalb des Scopes.
-- **Platzhalter-Scan:** Keine TODO/TBD in Implementierungsschritten. Phase-2-Funktionen existieren ab Task 1.5 als klar markierte, kompilierbare Stubs und werden in 2.1–2.3 testgetrieben ersetzt — bewusste Reihenfolge, kein offener Platzhalter.
-- **Typ-Konsistenz:** Signaturen `lif_update`, `poisson_encode`, `synapse_current`, `trace_update`, `stdp_update`, `lateral_inhibition` identisch zwischen `*.cuh`, Stubs, finaler Implementierung und Tests. `Network`-API (`set_weights`/`get_weights`/`step_with_pre_spikes`/`step_with_rates`/`post_spikes`) über Tasks 1.7, 2.5, 3.2, 3.4 konsistent. `W` durchgehend row-major `[post][pre]`, Index `j*n_pre+i`.
-- **Bekannte experimentelle Punkte:** Lernerfolg in Phase 3 hängt an Hyperparametern; Plan markiert die Tuning-Reihenfolge explizit und definiert messbare Erfolgskriterien (Felder sichtbar, Accuracy ≫ 10 %).
+- **Spec coverage:** Phase 0 (Docker/CUDA build, GPU check) → Task 0.1–0.3. Phase 1 (LIF, Poisson, current, raster) → Task 1.1–1.8. Phase 2 (STDP, lateral inhibition, homeostasis) → Task 2.1–2.5. Phase 3 (MNIST unsupervised, receptive fields, eval) → Task 3.1–3.5. Module boundaries from Spec §3 respected (neuron/encoder/synapse/network/io/mnist + viz separate). Phase 4/5 deliberately out of scope.
+- **Placeholder scan:** No TODO/TBD in implementation steps. Phase 2 functions exist from Task 1.5 as clearly marked, compilable stubs and are replaced test-driven in 2.1–2.3 — a deliberate ordering, not an open placeholder.
+- **Type consistency:** the signatures `lif_update`, `poisson_encode`, `synapse_current`, `trace_update`, `stdp_update`, `lateral_inhibition` are identical across `*.cuh`, stubs, final implementation, and tests. The `Network` API (`set_weights`/`get_weights`/`step_with_pre_spikes`/`step_with_rates`/`post_spikes`) is consistent across Tasks 1.7, 2.5, 3.2, 3.4. `W` is row-major `[post][pre]` throughout, index `j*n_pre+i`.
+- **Known experimental points:** learning success in Phase 3 depends on hyperparameters; the plan marks the tuning order explicitly and defines measurable success criteria (fields visible, accuracy ≫ 10%).
 ```
