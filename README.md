@@ -202,6 +202,11 @@ learned purely locally. The foundation that the next stages dock onto (`ROADMAP.
 ### Watching — `--watch`
     docker compose run --rm build ./build/axo --watch
 
+![Axo living in real time](media/axo-live.gif)
+
+*Axo hunting food, avoiding hazards and learning — with its brain (eye place-cells, motor
+neurons, smell/value and hunger drive) rendered live. Recorded straight from `--watch`.*
+
 Watch **Axo**, the living being, in real time (colored ASCII, English display, one frame per
 step) — in its **12×10 world** with **three hazard cells** (each learned individually through
 pain). It **immediately loads your saved being** (from `being/`) — otherwise one is born (with
