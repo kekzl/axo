@@ -509,67 +509,6 @@ static std::vector<float> xor_obs(int a, int b, float on_hz, float off_hz) {
     return rates;
 }
 
-// Greedy eval (no learning) over all 4 combinations, single-layer. Returns #correct (0..4).
-static int xor_eval_single(Network& net, int present_steps, float on_hz) {
-    std::vector<float> z(64, 0.0f);
-    int correct = 0;
-    for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) {
-        auto rates = xor_obs(a, b, on_hz, 0.0f);
-        long c0 = 0, c1 = 0;
-        for (int t = 0; t < present_steps; ++t) {
-            net.step_with_rates(rates, false);
-            auto sp = net.post_spikes(); c0 += sp[0]; c1 += sp[1];
-        }
-        for (int t = 0; t < 10; ++t) net.step_with_rates(z, false);   // rest between combos
-        if (((c1 > c0) ? 1 : 0) == (a ^ b)) ++correct;
-    }
-    return correct;
-}
-
-// Greedy eval, two-layer.
-static int xor_eval_two(Network& hidden, Network& motor, int present_steps, float on_hz) {
-    std::vector<float> z(64, 0.0f);
-    int correct = 0;
-    for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) {
-        auto rates = xor_obs(a, b, on_hz, 0.0f);
-        long c0 = 0, c1 = 0;
-        for (int t = 0; t < present_steps; ++t) {
-            hidden.step_with_rates(rates, false);
-            motor.step_with_pre_spikes(hidden.post_spikes(), false);
-            auto sp = motor.post_spikes(); c0 += sp[0]; c1 += sp[1];
-        }
-        for (int t = 0; t < 10; ++t) {
-            hidden.step_with_rates(z, false);
-            motor.step_with_pre_spikes(hidden.post_spikes(), false);
-        }
-        if (((c1 > c0) ? 1 : 0) == (a ^ b)) ++correct;
-    }
-    return correct;
-}
-
-// Diagnostic: hidden spike response per neuron x combination (00,01,10,11).
-static void xor_hidden_report(Network& hidden, int present_steps, float on_hz, int H) {
-    std::vector<float> z(64, 0.0f);
-    std::vector<std::vector<long>> mat(H, std::vector<long>(4, 0));
-    int col = 0;
-    for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) {
-        auto rates = xor_obs(a, b, on_hz, 0.0f);
-        for (int t = 0; t < present_steps; ++t) {
-            hidden.step_with_rates(rates, false);
-            auto sp = hidden.post_spikes();
-            for (int j = 0; j < H; ++j) mat[j][col] += sp[j];
-        }
-        for (int t = 0; t < 10; ++t) hidden.step_with_rates(z, false);
-        ++col;
-    }
-    std::printf("  Hidden response (neuron x combo 00,01,10,11):\n");
-    for (int j = 0; j < H; ++j) {
-        std::printf("    H%2d:", j);
-        for (int c = 0; c < 4; ++c) std::printf(" %4ld", mat[j][c]);
-        std::printf("\n");
-    }
-}
-
 // Diagnostic: is the fixed hidden code XOR-linearly-separable? Isolates hidden vs. readout.
 static int run_phaseE_diag() {
     const int N = 64, H = 256;
@@ -757,11 +696,6 @@ static std::vector<float> init_weights(int n_post, int n_pre, float lo, float sp
     for (size_t k = 0; k < W.size(); ++k)
         W[k] = lo + span * float(((k + salt) * 1103515245u + 12345u) & 0xFFFF) / 65535.0f;
     return W;
-}
-
-// Appends an always-firing bias input to a spike vector.
-static std::vector<unsigned char> with_bias(const std::vector<unsigned char>& h) {
-    std::vector<unsigned char> v = h; v.push_back(1); return v;
 }
 
 // Spikes the network greedily (no learning) on one combination and returns output counts.
@@ -2390,7 +2324,7 @@ static int run_phaseP() {
     std::printf("  N (combos) | shallow(linear) | 1-hidden | 2-hidden (layer-wise)\n");
 
     // N=2 (XOR): 1 layer is enough
-    { int N=2, D=2*N*Mper, combos=1<<N;
+    { int N=2, D=2*N*Mper;
       Network h1(build_h1(N)); h1.set_weights(init_weights(H,D,0.1f,0.2f)); h1.normalize();
       LinReadout r1(K,H); p_train1(h1,r1,N,Mper,H,present,rest,on_hz,4000,lr_h,lr_o);
       std::vector<double> a; int s1=p_measure(h1,N,Mper,H,present,rest,on_hz,a);
@@ -2398,7 +2332,7 @@ static int run_phaseP() {
 
     // N=4 (4-bit parity): 1 layer fails -> needs depth
     int s1=0, s2=0;
-    { int N=4, D=2*N*Mper, combos=1<<N;
+    { int N=4, D=2*N*Mper;
       Network h1(build_h1(N)); h1.set_weights(init_weights(H,D,0.1f,0.2f)); h1.normalize();
       LinReadout r1(K,H); p_train1(h1,r1,N,Mper,H,present,rest,on_hz,7000,lr_h,lr_o);
       std::vector<double> a; s1=p_measure(h1,N,Mper,H,present,rest,on_hz,a);
@@ -2670,7 +2604,7 @@ static double s_run_agent(int mode,Network& g1,Network& g2,int B,int Sg,int wind
     return (double)ok/n_eval;
 }
 static int run_phaseS(){
-    const int B=8, R=4*B, Sg=4, ST=Sg*Sg, window=20, present=20;
+    const int B=8, Sg=4, ST=Sg*Sg, window=20, present=20;
     const float on_hz=150.0f;
     std::printf("=== Phase S: GROUNDED SYMBOLS (stage 3) ===\n");
     std::printf("Category = feature1 XOR feature2 (nonlinear). Symbol = bound token of disentangled features.\n");
