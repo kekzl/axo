@@ -34,7 +34,7 @@ CMakeLists.txt                       # patterns.cpp/selectivity.cpp + 2 tests
 
 - [ ] **Step 1: Extend CMakeLists.txt (patterns only)**
 
-In `target_sources(cllm_core PRIVATE ...)`, add the line `src/patterns.cpp`. In the test `foreach(... )`, extend the list to `test_neuron test_encoder test_synapse test_network test_patterns`. (Do NOT enter selectivity.cpp/test_selectivity here — otherwise CMake aborts at configure time because the file does not exist yet; C.2 does that.)
+In `target_sources(axo_core PRIVATE ...)`, add the line `src/patterns.cpp`. In the test `foreach(... )`, extend the list to `test_neuron test_encoder test_synapse test_network test_patterns`. (Do NOT enter selectivity.cpp/test_selectivity here — otherwise CMake aborts at configure time because the file does not exist yet; C.2 does that.)
 
 - [ ] **Step 2: Write a failing test**
 
@@ -145,7 +145,7 @@ git commit -m "feat: synthetic pattern set + encoder (phase C)"
 
 - [ ] **Step 0: Extend CMakeLists.txt (selectivity)**
 
-In `target_sources(cllm_core PRIVATE ...)`, add the line `src/selectivity.cpp`. In the test `foreach(... )`, append `test_selectivity` to the list.
+In `target_sources(axo_core PRIVATE ...)`, add the line `src/selectivity.cpp`. In the test `foreach(... )`, append `test_selectivity` to the list.
 
 - [ ] **Step 1: Write a failing test**
 
@@ -371,7 +371,7 @@ print(f"wrote {out}")
 
 - [ ] **Step 4: Build & run (the result is data, not a gate)**
 
-Run: `docker compose run --rm build bash -c "cmake --build build -j && ./build/cllm --phase C"`
+Run: `docker compose run --rm build bash -c "cmake --build build -j && ./build/axo --phase C"`
 Expected: runs in seconds, prints the response matrix + `patterns_covered = ?/6, mean_selectivity = ?`. Report the actual value. (Tuning follows in C.4 — this step only requires that it runs and outputs a metric.)
 
 - [ ] **Step 5: Tests still green**
@@ -422,7 +422,7 @@ git commit -m "tune: phase C reaches patterns_covered=6/6, selectivity>0.5"
 ```markdown
 ## Phase C: self-organization (synthetic patterns)
 No external dataset needed.
-1. Run:       docker compose run --rm build ./build/cllm --phase C
+1. Run:       docker compose run --rm build ./build/axo --phase C
 2. Heatmap:   docker compose run --rm viz bash -c "pip install -q -r viz/requirements.txt && python viz/plot_selectivity.py selectivity_phaseC.bin viz/out/selectivity.png"
 
 Success: patterns_covered = 6/6 and mean_selectivity > 0.5 — each pattern is

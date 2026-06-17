@@ -20,7 +20,7 @@
 
 - [ ] **Step 1: Extend CMakeLists.txt**
 
-In `target_sources(cllm_core PRIVATE ...)`, add the line `src/track.cpp`. In the test `foreach(...)`, append `test_track`.
+In `target_sources(axo_core PRIVATE ...)`, add the line `src/track.cpp`. In the test `foreach(...)`, append `test_track`.
 
 - [ ] **Step 2: Write a failing test**
 
@@ -229,7 +229,7 @@ In `main(...)`, before the numeric `switch`, analogous to `--phase A`:
 
 - [ ] **Step 3: Build & run (the result is data, not a gate)**
 
-Run: `docker compose run --rm build bash -c "cmake --build build -j && ./build/cllm --phase B"`
+Run: `docker compose run --rm build bash -c "cmake --build build -j && ./build/axo --phase B"`
 Expected: runs in seconds, prints `ep N: success(...) = X%, avg-steps = Y` and a final line. **Report the trajectory + final values verbatim.** (Tuning is B.3 — here only: it runs and outputs the success rate + steps.)
 
 - [ ] **Step 4: Tests still green**
@@ -239,7 +239,7 @@ Expected: 8/8 Passed.
 
 - [ ] **Step 5: Regression**
 
-Run: `docker compose run --rm build ./build/cllm --phase A` → final value still ~99%. `--phase C` → 6/6.
+Run: `docker compose run --rm build ./build/axo --phase A` → final value still ~99%. `--phase C` → 6/6.
 
 - [ ] **Step 6: Commit**
 
@@ -283,7 +283,7 @@ git commit -m "tune: phase B reaches near-optimal foraging"
 
 ```markdown
 ## Phase B: 1D foraging with delayed reward (R-STDP)
-    docker compose run --rm build ./build/cllm --phase B
+    docker compose run --rm build ./build/axo --phase B
 
 The agent senses its position on a track (food in the center), moves
 left/right, and receives the reward only at the food. Via eligibility traces, R-STDP

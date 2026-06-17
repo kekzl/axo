@@ -496,3 +496,7 @@ Status: the pipeline runs fully, but digit selectivity still needs hyperparamete
 Phase C, where the learning dynamics were cleanly stabilized on controlled patterns). Currently
 classification accuracy is at random level — deliberately not tuned further, since the focus is on
 the agentic direction (Phase A).
+
+## License
+
+MIT — see [LICENSE](LICENSE).

@@ -181,13 +181,13 @@ In `main(...)`, before the numeric `switch`, analogous to `--phase D`:
 
 - [ ] **Step 3: Build & run (the result is data, not a gate)**
 
-Run: `docker compose run --rm build bash -c "cmake --build build -j && ./build/cllm --phase E"`
+Run: `docker compose run --rm build bash -c "cmake --build build -j && ./build/axo --phase E"`
 Expected: runs in seconds; prints two hit-rate trajectories and two lines `... greedy-eval = X/4 correct`. **Report both trajectories + both eval lines verbatim.** (Tuning is E.2.)
 
 - [ ] **Step 4: Tests + regression**
 
 Run: `docker compose run --rm build bash -c "ctest --test-dir build --output-on-failure"` → 8/8.
-Run: `docker compose run --rm build ./build/cllm --phase A` → still ~99%.
+Run: `docker compose run --rm build ./build/axo --phase A` → still ~99%.
 
 - [ ] **Step 5: Commit**
 
@@ -232,7 +232,7 @@ git commit -m "tune: phase E two-layer solves XOR (4/4), single-layer fails"
 
 ```markdown
 ## Phase E: third area — XOR needs depth (R-STDP + STDP) — validated
-    docker compose run --rm build ./build/cllm --phase E
+    docker compose run --rm build ./build/axo --phase E
 
 XOR is provably unsolvable with a single layer. The run compares: a single-layer
 R-STDP control (stays ~chance) against a two-layer brain — hidden area

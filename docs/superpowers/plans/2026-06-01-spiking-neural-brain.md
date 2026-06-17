@@ -15,7 +15,7 @@
 ## File structure
 
 ```
-cllm/
+axo/
 ├── docker/Dockerfile                # CUDA 13.3 devel + cmake + python-viz tools
 ├── docker-compose.yml               # services: build (GPU), viz
 ├── CMakeLists.txt                   # top-level, C++23/CUDA, CTest
@@ -66,7 +66,7 @@ viz/out/
 - [ ] **Step 2: Write README.md**
 
 ```markdown
-# cllm — Neuromorphic Continually Learning Brain
+# axo — Neuromorphic Continually Learning Brain
 
 SNN in C++23/CUDA, learns unsupervised via STDP. Runs on RTX 5090 (sm_120, CUDA 13.3).
 
@@ -74,7 +74,7 @@ SNN in C++23/CUDA, learns unsupervised via STDP. Runs on RTX 5090 (sm_120, CUDA 
     docker compose run --rm build bash -c "cmake -S . -B build && cmake --build build -j && ctest --test-dir build --output-on-failure"
 
 ## Run the experiment
-    docker compose run --rm build ./build/cllm --phase 1
+    docker compose run --rm build ./build/axo --phase 1
 
 ## Visualize
     docker compose run --rm viz python viz/plot_raster.py
@@ -219,7 +219,7 @@ int main() {
 
 ```cmake
 cmake_minimum_required(VERSION 3.28)
-project(cllm LANGUAGES CXX CUDA)
+project(axo LANGUAGES CXX CUDA)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -230,16 +230,16 @@ set(CMAKE_CUDA_ARCHITECTURES 120)   # Blackwell sm_120 (RTX 5090)
 enable_testing()
 
 # Core library (populated starting in Phase 1)
-add_library(cllm_core)
-target_sources(cllm_core PRIVATE src/main_stub.cu)   # replaced in Phase 1
-target_include_directories(cllm_core PUBLIC src)
+add_library(axo_core)
+target_sources(axo_core PRIVATE src/main_stub.cu)   # replaced in Phase 1
+target_include_directories(axo_core PUBLIC src)
 
-add_executable(cllm src/main.cu)
-target_link_libraries(cllm PRIVATE cllm_core)
+add_executable(axo src/main.cu)
+target_link_libraries(axo PRIVATE axo_core)
 find_library(CURAND_LIB curand HINTS ${CUDAToolkit_LIBRARY_DIR})
 ```
 
-> Note: In Phase 0, `cllm_core` still exists without real sources. Create an empty `src/main_stub.cu` with just `// placeholder` so the library builds; it is replaced by real sources in Task 1.1.
+> Note: In Phase 0, `axo_core` still exists without real sources. Create an empty `src/main_stub.cu` with just `// placeholder` so the library builds; it is replaced by real sources in Task 1.1.
 
 - [ ] **Step 4: Create an empty main_stub.cu**
 
@@ -249,7 +249,7 @@ find_library(CURAND_LIB curand HINTS ${CUDAToolkit_LIBRARY_DIR})
 
 - [ ] **Step 5: Build & smoke test**
 
-Run: `docker compose run --rm build bash -c "cmake -S . -B build -G Ninja && cmake --build build -j && ./build/cllm"`
+Run: `docker compose run --rm build bash -c "cmake -S . -B build -G Ninja && cmake --build build -j && ./build/axo"`
 Expected: output `kernel ok: 0 1 4 ... 49`
 
 - [ ] **Step 6: Commit**
@@ -331,11 +331,11 @@ static int g_failures = 0;
 
 - [ ] **Step 3: Extend CMakeLists.txt with the test helpers**
 
-Replace the block starting at `add_library(cllm_core)` with:
+Replace the block starting at `add_library(axo_core)` with:
 
 ```cmake
-add_library(cllm_core)
-target_sources(cllm_core PRIVATE
+add_library(axo_core)
+target_sources(axo_core PRIVATE
     src/neuron.cu
     src/encoder.cu
     src/synapse.cu
@@ -343,23 +343,23 @@ target_sources(cllm_core PRIVATE
     src/io.cpp
     src/mnist.cpp
 )
-target_include_directories(cllm_core PUBLIC src)
-target_link_libraries(cllm_core PUBLIC ${CURAND_LIB})
+target_include_directories(axo_core PUBLIC src)
+target_link_libraries(axo_core PUBLIC ${CURAND_LIB})
 find_library(CURAND_LIB curand HINTS ${CUDAToolkit_LIBRARY_DIR})
 
-add_executable(cllm src/main.cu)
-target_link_libraries(cllm PRIVATE cllm_core)
+add_executable(axo src/main.cu)
+target_link_libraries(axo PRIVATE axo_core)
 
 # Tests
 foreach(t test_neuron test_encoder test_synapse test_network)
     add_executable(${t} tests/${t}.cu)
-    target_link_libraries(${t} PRIVATE cllm_core)
+    target_link_libraries(${t} PRIVATE axo_core)
     target_include_directories(${t} PRIVATE tests src)
     add_test(NAME ${t} COMMAND ${t})
 endforeach()
 ```
 
-> `find_library(CURAND_LIB ...)` must come BEFORE `target_link_libraries(cllm_core ... ${CURAND_LIB})` — move the `find_library` line up accordingly. Delete the old `src/main_stub.cu` line and the file.
+> `find_library(CURAND_LIB ...)` must come BEFORE `target_link_libraries(axo_core ... ${CURAND_LIB})` — move the `find_library` line up accordingly. Delete the old `src/main_stub.cu` line and the file.
 
 - [ ] **Step 4: Delete main_stub.cu**
 
@@ -798,7 +798,7 @@ void write_weights(const std::string& path, const std::vector<float>& W,
 
 - [ ] **Step 3: Check the build (library)**
 
-Run: `docker compose run --rm build bash -c "cmake --build build --target cllm_core"`
+Run: `docker compose run --rm build bash -c "cmake --build build --target axo_core"`
 Expected: builds without errors.
 
 - [ ] **Step 4: Commit**
@@ -1117,7 +1117,7 @@ print(f"wrote {out} ({ts.size} spikes)")
 
 Run:
 ```bash
-docker compose run --rm build bash -c "cmake --build build -j && ./build/cllm --phase 1"
+docker compose run --rm build bash -c "cmake --build build -j && ./build/axo --phase 1"
 ```
 Expected: `phase1 done: 500 steps, 20 post-neurons -> spikes_phase1.bin`
 
@@ -1511,7 +1511,7 @@ MnistData load_mnist(const std::string& image_path, const std::string& label_pat
 
 Run:
 ```bash
-docker compose run --rm build bash -c "cmake --build build -j && ./build/cllm --phase 3-check"
+docker compose run --rm build bash -c "cmake --build build -j && ./build/axo --phase 3-check"
 ```
 (The `3-check` branch is added by Task 3.2; until then skip it or run it only after 3.2.)
 
@@ -1609,7 +1609,7 @@ And in the CLI parsing, a string branch for `3-check` (or use `--check`): add sp
 
 Run:
 ```bash
-docker compose run --rm build bash -c "cmake --build build -j && ./build/cllm --phase 3-check"
+docker compose run --rm build bash -c "cmake --build build -j && ./build/axo --phase 3-check"
 ```
 Expected: `MNIST loaded: n=60000, 28x28, label[0]=5`
 
@@ -1617,7 +1617,7 @@ Expected: `MNIST loaded: n=60000, 28x28, label[0]=5`
 
 Temporarily set `n_train = 200`, build, and run:
 ```bash
-docker compose run --rm build bash -c "cmake --build build -j && ./build/cllm --phase 3"
+docker compose run --rm build bash -c "cmake --build build -j && ./build/axo --phase 3"
 ```
 Expected: `phase3 training done -> weights_phase3.bin` (file exists, size = 8 + 100*784*4 bytes). Afterwards set `n_train` back to 5000.
 
@@ -1670,7 +1670,7 @@ print(f"wrote {out}")
 
 Run:
 ```bash
-docker compose run --rm build bash -c "./build/cllm --phase 3"
+docker compose run --rm build bash -c "./build/axo --phase 3"
 docker compose run --rm viz python viz/plot_receptive_fields.py weights_phase3.bin viz/out/receptive_fields.png
 ```
 Expected: `viz/out/receptive_fields.png` — **inspect manually**: at least some of the neurons should show digit-like/stroke-like patterns (not pure noise, not all identical). This is the core success criterion of Phase 3.
@@ -1776,7 +1776,7 @@ Add the required includes at the top of `main.cu`: `#include <array>`, `#include
 
 Run:
 ```bash
-docker compose run --rm build bash -c "cmake --build build -j && ./build/cllm --phase 3-eval"
+docker compose run --rm build bash -c "cmake --build build -j && ./build/axo --phase 3-eval"
 ```
 Expected: `phase3 eval: accuracy = XX.XX% (.../1000)` — **clearly above 10% (chance)**. Realistic target with 100 neurons and sufficient training: roughly 70–85%. For lower values, first increase `n_train`, then tune hyperparameters.
 
@@ -1801,9 +1801,9 @@ Add under "Run the experiment":
 ```markdown
 ## Phase 3: unsupervised MNIST learning
 1. Place MNIST in `data/` (train-images-idx3-ubyte, train-labels-idx1-ubyte).
-2. Training:    docker compose run --rm build ./build/cllm --phase 3
+2. Training:    docker compose run --rm build ./build/axo --phase 3
 3. Fields:      docker compose run --rm viz python viz/plot_receptive_fields.py weights_phase3.bin viz/out/receptive_fields.png
-4. Accuracy:    docker compose run --rm build ./build/cllm --phase 3-eval
+4. Accuracy:    docker compose run --rm build ./build/axo --phase 3-eval
 
 Expectation: recognizable digit-like receptive fields + classification accuracy clearly above chance.
 ```

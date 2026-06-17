@@ -371,7 +371,7 @@ In `main(...)`, before the numeric `switch`, analogous to `--phase C`:
 
 - [ ] **Step 3: Build & run (the result is data, not a gate)**
 
-Run: `docker compose run --rm build bash -c "cmake --build build -j && ./build/cllm --phase A"`
+Run: `docker compose run --rm build bash -c "cmake --build build -j && ./build/axo --phase A"`
 Expected: runs in seconds, prints rising `hit-rate` lines and a final line. **Report the trajectory + final value verbatim.** (Tuning follows in A.4 — here only: it runs and outputs the hit rate.)
 
 - [ ] **Step 4: Tests still green**
@@ -422,7 +422,7 @@ git commit -m "tune: phase A reaches >90% hit-rate"
 ```markdown
 ## Phase A: Agent learns from reward (R-STDP) — validated
 Associative choice: 4 stimuli, 4 actions, immediate reward.
-    docker compose run --rm build ./build/cllm --phase A
+    docker compose run --rm build ./build/axo --phase A
 
 Result: the sliding hit rate rises from ~25% (chance) to >90% — the agent learns
 via reward-modulated plasticity (eligibility traces + dopamine signal) to choose the

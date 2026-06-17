@@ -2,7 +2,7 @@
 
 **Date:** 2026-06-01
 **Status:** Approved (design), ready for implementation plan
-**Project directory:** `/home/kekz/cllm`
+**Project directory:** `axo/`
 
 ## 1. Vision & framing
 

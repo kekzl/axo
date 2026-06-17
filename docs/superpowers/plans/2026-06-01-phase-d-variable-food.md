@@ -138,13 +138,13 @@ In `main(...)`, before the numeric `switch`, analogous to `--phase B`:
 
 - [ ] **Step 3: Build & run (the result is data, not a gate)**
 
-Run: `docker compose run --rm build bash -c "cmake --build build -j && ./build/cllm --phase D"`
+Run: `docker compose run --rm build bash -c "cmake --build build -j && ./build/axo --phase D"`
 Expected: runs in seconds, prints the `ep N: ...` trajectory and a `phase D done: generalization = X/42 ...` line. **Report the trajectory + generalization line verbatim.**
 
 - [ ] **Step 4: Tests + regression**
 
 Run: `docker compose run --rm build bash -c "ctest --test-dir build --output-on-failure"` → 8/8.
-Run: `docker compose run --rm build ./build/cllm --phase B` → still ~99%.
+Run: `docker compose run --rm build ./build/axo --phase B` → still ~99%.
 
 - [ ] **Step 5: Commit**
 
@@ -188,7 +188,7 @@ git commit -m "tune: phase D reaches high generalization across all (pos,food) p
 
 ```markdown
 ## Phase D: 1D foraging with variable food position (R-STDP) — generalization
-    docker compose run --rm build ./build/cllm --phase D
+    docker compose run --rm build ./build/axo --phase D
 
 The food changes every episode. The agent perceives its position AND the food position
 via two place-cell populations and learns the relational policy "move
