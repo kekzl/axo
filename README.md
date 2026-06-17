@@ -1,5 +1,11 @@
 # axo — a living, continually learning neuromorphic being
 
+![Axo living in real time](media/axo-live.gif)
+
+> *Axo hunting food, avoiding hazards and learning in real time — with its brain (eye
+> place-cells, motor neurons, smell/value and hunger drive) rendered live. Recorded straight
+> from `--watch`.*
+
 SNN in C++23/CUDA with purely **local** plasticity — unsupervised (STDP), reward-modulated
 (R-STDP) and **deep credit assignment without backprop** (Feedback Alignment, Phase F/G).
 Runs on RTX 5090 (sm_120, CUDA 13.3).
@@ -202,10 +208,7 @@ learned purely locally. The foundation that the next stages dock onto (`ROADMAP.
 ### Watching — `--watch`
     docker compose run --rm build ./build/axo --watch
 
-![Axo living in real time](media/axo-live.gif)
-
-*Axo hunting food, avoiding hazards and learning — with its brain (eye place-cells, motor
-neurons, smell/value and hunger drive) rendered live. Recorded straight from `--watch`.*
+(See the [animation at the top](#axo--a-living-continually-learning-neuromorphic-being).)
 
 Watch **Axo**, the living being, in real time (colored ASCII, English display, one frame per
 step) — in its **12×10 world** with **three hazard cells** (each learned individually through
