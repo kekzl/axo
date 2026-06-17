@@ -1,0 +1,24 @@
+name: build
+
+# GitHub-hosted runners have no NVIDIA GPU, so we only COMPILE here (nvcc can
+# target sm_120 without a device present). The ctest suite needs a real GPU and
+# is run locally — see the README.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the CUDA toolchain image
+        run: docker build -t axo-build -f docker/Dockerfile .
+
+      - name: Compile (CUDA sm_120, C++23)
+        run: |
+          docker run --rm --user root -v "$PWD":/workspace -w /workspace axo-build \
+            bash -lc "cmake -S . -B build -G Ninja && cmake --build build -j"

@@ -1,5 +1,7 @@
 # axo — a living, continually learning neuromorphic being
 
+[![build](https://github.com/kekzl/axo/actions/workflows/build.yml/badge.svg)](https://github.com/kekzl/axo/actions/workflows/build.yml)
+
 ![Axo living in real time](media/axo-live.gif)
 
 > *Axo hunting food, avoiding hazards and learning in real time — with its brain (eye
