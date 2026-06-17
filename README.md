@@ -8,18 +8,98 @@
 > place-cells, motor neurons, smell/value and hunger drive) rendered live. Recorded straight
 > from `--watch`.*
 
-SNN in C++23/CUDA with purely **local** plasticity — unsupervised (STDP), reward-modulated
-(R-STDP) and **deep credit assignment without backprop** (Feedback Alignment, Phase F/G).
-Runs on RTX 5090 (sm_120, CUDA 13.3).
+**Axo is a small artificial creature with a brain that learns while it lives.**
 
-## Build & Test (in the container)
-    docker compose run --rm build bash -c "cmake -S . -B build -G Ninja && cmake --build build -j && ctest --test-dir build --output-on-failure"
+Most neural networks are trained once on a big dataset and then frozen. Axo is different: its brain
+is a simulated network of *spiking neurons* (like real ones, talking in electrical pulses) that
+**keeps learning continuously** as the creature moves around a tiny world — getting hungry, hunting
+food, avoiding danger — all in one unbroken "life".
 
-## Run an experiment
-    docker compose run --rm build ./build/axo --phase 1
+The twist that makes it interesting: Axo learns using only **local rules**. Every connection
+(synapse) changes based only on what its own two neurons just did — there is **no backpropagation**,
+no global optimizer, no separate training phase. That's much closer to how a biological brain is
+thought to learn, and it's the question this project explores: *how far can purely local learning
+go?* The animation above is a real recording of Axo hunting, with its brain — what it sees, the
+action it picks, its hunger — drawn live next to the world.
 
-## Visualize
+> This is a research/learning project built from scratch in C++23 + CUDA. It is **not** a library or
+> a finished product — it's a series of runnable experiments, each honest about what works and where
+> the walls are.
+
+## Requirements
+
+- An **NVIDIA GPU** and **Docker** with the
+  [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
+  (so the container can reach the GPU).
+- That's all — CUDA, the compiler and every other dependency live *inside* the container. Nothing is
+  installed on your host.
+
+> Developed on an RTX 5090 (CUDA arch `sm_120`, CUDA 13.3). On a different NVIDIA card, set
+> `CMAKE_CUDA_ARCHITECTURES` in `CMakeLists.txt` to your GPU's compute capability.
+
+## Quickstart — watch Axo live
+
+    docker compose run --rm build ./build/axo --watch
+
+Loads (or, the very first time, grows) a creature and shows it living in real time, with its brain
+rendered next to the world — exactly like the animation at the top. Press **Ctrl-C** to stop; its
+progress is saved.
+
+Want it to keep living across runs? `--live` runs one "life phase" (≈6000 steps), then saves the
+brain to `being/`. Call it again and the *same* creature picks up where it left off, a little
+smarter each time:
+
+    docker compose run --rm build ./build/axo --live
+
+## Key ideas, in plain words
+
+- **Spiking neural network (SNN)** — neurons that fire discrete pulses ("spikes") over time, like
+  biological ones, instead of passing smooth numbers in a single shot.
+- **Local / Hebbian learning** — a synapse changes based only on the activity of the two neurons it
+  connects ("cells that fire together wire together"). No global error signal is broadcast.
+- **STDP** (spike-timing-dependent plasticity) — the local rule in detail: if neuron A fires just
+  *before* B their link strengthens, just *after* it weakens. This is how Axo's perception
+  self-organizes, with no labels.
+- **R-STDP** (reward-modulated STDP) — the same rule, but a global "dopamine" reward decides whether
+  recent activity gets reinforced or suppressed. This is how Axo learns to *act*.
+- **Feedback Alignment** — a trick to train *hidden* layers locally, without backpropagation, by
+  sending the error back through fixed random connections. Lets depth be **learned**, not hand-wired.
+- **Continual learning / catastrophic forgetting** — ordinary networks overwrite old skills when
+  they learn new ones; a real brain keeps both. Axo learns new patterns without erasing old ones.
+- **"No backprop"** — backpropagation (the standard training algorithm) needs a global backward pass
+  and is considered biologically implausible. Everything here avoids it on principle.
+
+## What Axo can do (overview)
+
+Each ability is a self-contained, runnable experiment; the detailed sections follow below.
+
+- 🐛 **Lives** — perceives, acts and learns in one continuous loop, no resets (`--live`, Phase J)
+- 👁️ **Learns to see** — its place-cell vision self-organizes, unsupervised (Phase K)
+- 🍎 **Learns to act** — hunts food from the consequences of its own moves (Phases A, B, D, J)
+- 🧭 **Gets curious** — explores when full, driven by emergent novelty-seeking (Phase M)
+- ☠️ **Avoids danger & poison** — remembers what hurt it, and anticipates poison before touching it (Phase X)
+- 🧠 **Learns depth without backprop** — solves XOR and trains a hidden layer via Feedback Alignment (Phases E, F, G)
+- ♾️ **Doesn't forget** — keeps absorbing new patterns without overwriting old ones (Phase I)
+- 🔣 **Grounds symbols** — forms inner symbols tied to its own experience (Phases S, T)
+
+## Build from source & run the tests
+
+    # compile
+    docker compose run --rm build bash -c "cmake -S . -B build -G Ninja && cmake --build build -j"
+    # run the unit test suite (needs the GPU)
+    docker compose run --rm build ctest --test-dir build --output-on-failure
+
+Visualizations (spike rasters, receptive fields, selectivity heatmaps) live in `viz/`:
+
     docker compose run --rm viz bash -c "pip install -q -r viz/requirements.txt && python viz/plot_raster.py"
+
+---
+
+## The experiments, in detail
+
+Everything below is the project's research log — one runnable experiment per section, ordered
+roughly as they were explored (not by difficulty), each honest about its limits. Skim freely; you
+don't need to read it top to bottom.
 
 ## Phase E: third area — XOR needs depth (cerebellum model) — validated
     docker compose run --rm build ./build/axo --phase E
