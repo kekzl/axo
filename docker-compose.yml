@@ -15,7 +15,7 @@ services:
               capabilities: [gpu]
 
   viz:
-    image: python:3.13-slim
+    image: python:3.15-slim
     # Security: run as host user instead of root (mounted plots belong to you).
     user: "1000:1000"
     environment:
