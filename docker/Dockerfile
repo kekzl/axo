@@ -1,7 +1,7 @@
 # Since 13.3.0 there is an official devel image — use it directly as the base
 # (ships nvcc + all CUDA headers/libs incl. curand; no extra apt fetching needed).
 # g++-14 is mandatory: the Ubuntu 24.04 default gcc-13 does not support C++23.
-FROM nvidia/cuda:13.3.0-devel-ubuntu24.04
+FROM nvidia/cuda:13.5.0-devel-ubuntu24.04
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     g++-14 cmake ninja-build ca-certificates \
